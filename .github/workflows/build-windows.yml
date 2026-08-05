@@ -1,0 +1,73 @@
+name: Build Windows GUI
+
+# Runs on every push/PR, and can also be triggered manually from the
+# Actions tab ("Run workflow" button) via workflow_dispatch.
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.7.*'
+          arch: 'win64_msvc2019_64'
+          modules: ''
+          cache: true
+
+      # Using Ninja + msvc-dev-cmd rather than the "Visual Studio 17 2022"
+      # CMake generator: that generator does its own MSVC discovery via
+      # vswhere, which failed with "could not find any instance of Visual
+      # Studio" on this runner image even though VS is installed. Ninja +
+      # msvc-dev-cmd sidesteps that - it just needs cl.exe/link.exe on
+      # PATH, which msvc-dev-cmd guarantees directly.
+      - name: Set up MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Configure (CMake)
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      # Build everything (not just careueyes_gui/careueyes) so
+      # careueyes_tests also gets built - restricting --target to only the
+      # two app executables left the test binary missing and made the
+      # ctest step below fail with "Not Run".
+      - name: Build (Release)
+        run: cmake --build build
+
+      - name: Run unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      # Copies the Qt DLLs the exe needs (Qt6Core.dll, Qt6Widgets.dll, the
+      # platforms\qwindows.dll plugin, etc.) into the same folder as the
+      # exe, so the zipped artifact runs standalone on a machine without
+      # Qt installed. Note: with the Ninja generator (single-config, no
+      # Release\ subfolder), the exe lands directly at build\careueyes_gui.exe.
+      - name: Deploy Qt dependencies
+        run: |
+          windeployqt.exe build\careueyes_gui.exe
+
+      - name: Upload GUI build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: careueyes_gui-windows
+          path: |
+            build\careueyes_gui.exe
+            build\careueyes.exe
+            build\*.dll
+            build\platforms\
+            build\styles\
+            build\imageformats\
+          if-no-files-found: warn
