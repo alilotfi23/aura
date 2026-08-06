@@ -18,6 +18,11 @@ public:
     bool isChecked() const { return checked_; }
     void setChecked(bool checked);
 
+    // Lets the toggle pick an appropriate "off" track color for dark
+    // surfaces - the default kTrackInactive (a light gray) has poor
+    // contrast against a dark card background.
+    void setDarkMode(bool dark);
+
     QSize sizeHint() const override;
 
 signals:
@@ -29,6 +34,7 @@ protected:
 
 private:
     bool checked_ = false;
+    bool darkMode_ = false;
 };
 
 } // namespace careueyes::ui

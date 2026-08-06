@@ -15,7 +15,7 @@ on:
 permissions:
   contents: write   # semantic-release needs to push a tag + release commit
   issues: write      # @semantic-release/github comments on related issues/PRs
-  actions: read
+  actions: read      # needed to download the artifact from the triggering CI run (see the download-artifact step below)
 
 jobs:
   release:

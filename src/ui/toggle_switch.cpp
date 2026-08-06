@@ -17,6 +17,12 @@ void ToggleSwitch::setChecked(bool checked) {
     emit toggled(checked_);
 }
 
+void ToggleSwitch::setDarkMode(bool dark) {
+    if (darkMode_ == dark) return;
+    darkMode_ = dark;
+    update();
+}
+
 QSize ToggleSwitch::sizeHint() const {
     return QSize(44, 24);
 }
@@ -28,7 +34,9 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
     QRectF track(0, 0, width(), height());
     const qreal radius = track.height() / 2.0;
 
-    QColor trackColor = checked_ ? QColor(theme::kAccent) : QColor(theme::kTrackInactive);
+    QColor trackColor = checked_
+        ? QColor(theme::kAccent)
+        : QColor(darkMode_ ? theme::kTrackInactiveOnDark : theme::kTrackInactive);
     p.setPen(Qt::NoPen);
     p.setBrush(trackColor);
     p.drawRoundedRect(track, radius, radius);

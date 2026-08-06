@@ -35,10 +35,17 @@ constexpr const char* kBackground    = "#FFFFFF";
 constexpr const char* kSurfaceSubtle = "#FBFAFD"; // sidebar / very light panels
 constexpr const char* kBorder        = "#EBE8F2";
 constexpr const char* kTrackInactive = "#E5E2ED"; // slider groove, toggle off
+constexpr const char* kTrackInactiveOnDark = "#4A4462"; // toggle off, dark surfaces
 
 constexpr const char* kTextPrimary   = "#221F2E";
 constexpr const char* kTextSecondary = "#6B6775";
 constexpr const char* kTextOnAccent  = "#FFFFFF";
+
+// Text color variants for dark-mode surfaces (must match the literals
+// hardcoded in main_window.cpp's dark-mode QSS block - kept here too since
+// re-rendered icons in C++ code can't read colors out of a stylesheet).
+constexpr const char* kTextPrimaryOnDark   = "#F5F4FC";
+constexpr const char* kTextSecondaryOnDark = "#9C97B5";
 
 constexpr const char* kDanger      = "#E5484D"; // close-button hover
 constexpr const char* kDangerText  = "#FFFFFF";

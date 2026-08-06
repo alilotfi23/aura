@@ -23,6 +23,8 @@ class QPushButton;
 class QButtonGroup;
 class QSystemTrayIcon;
 class QSlider;
+class QTimer;
+class QDoubleSpinBox;
 
 namespace careueyes::ui {
 
@@ -45,12 +47,14 @@ private:
     QWidget* buildTitleBar();
     QWidget* buildSidebar();
     QWidget* buildDisplayPage();
+    QWidget* buildOptionsPage();
     QWidget* buildPlaceholderPage(const QString& title, const QString& body,
                                    const QIcon& icon);
     QWidget* buildStatusCard();
     QWidget* buildInfoBanner();
     void buildTrayIcon();
-    void applyContentTheme(bool dark);
+    void applyTheme(bool dark);
+    void checkNightLightSchedule();
 
     void applyCurrentSettings();
     void applyPreset(int index);
@@ -71,6 +75,14 @@ private:
 
     ToggleSwitch* nightLightToggle_ = nullptr;
     ToggleSwitch* darkModeToggle_ = nullptr;
+    QTimer* nightLightTimer_ = nullptr;
+    bool nightLightEnabled_ = false;
+    bool nightLightActive_ = false; // true while the auto warm override is currently applied
+    // Manual location for the sunrise/sunset calculation - defaults to New
+    // York since there's no geolocation in this app; editable on the
+    // Options page. See scheduler/sunrise_sunset.h for the actual math.
+    double locationLat_ = 40.7128;
+    double locationLon_ = -74.0060;
 
     QLabel* statusLabel_ = nullptr;
     QButtonGroup* presetGroup_ = nullptr;
@@ -87,6 +99,7 @@ private:
     bool paused_ = true;     // "Pause" preset = normal display, matches screenshot default
     bool invert_ = false;    // Editing preset: screen colors inverted
     bool grayscale_ = false; // Reading preset: screen desaturated (Windows only, see color_filter_backend.h)
+    bool darkMode_ = false;  // whole-window dark theme, toggled from the Display page header
 };
 
 } // namespace careueyes::ui

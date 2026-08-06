@@ -6,6 +6,7 @@
 #include "sidebar_illustration.h"
 
 #include "core/gamma_ramp.h"
+#include "scheduler/sunrise_sunset.h"
 #include "presets.h"
 #include "version.h"
 
@@ -26,6 +27,9 @@
 #include <QApplication>
 #include <QSignalBlocker>
 #include <QGraphicsDropShadowEffect>
+#include <QTimer>
+#include <QDoubleSpinBox>
+#include <QDateTime>
 
 namespace careueyes::ui {
 
@@ -37,6 +41,15 @@ constexpr int kWindowHeight = 680;
 struct PresetIconInfo {
     QIcon (*iconFn)(const QColor&, int);
     QColor color;
+};
+
+struct NavItem { const char* label; QIcon (*iconFn)(const QColor&, int); };
+const NavItem kNavItems[] = {
+    {"Display", icons::monitor},
+    {"Timer",   icons::clock},
+    {"Focus",   icons::target},
+    {"Options", icons::gear},
+    {"About",   icons::info},
 };
 
 PresetIconInfo presetIconFor(const Preset& preset) {
@@ -204,33 +217,51 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent) {
         #bannerCloseBtn { border: none; background: transparent; color: #6B6775; }
         #bannerCloseBtn:hover { color: #221F2E; }
 
+        #titleSep { color: #EBE8F2; }
+
         /* --- Dark mode (toggled via the header sun/moon switch) ---
-           Scoped to #contentArea only - sidebar/title bar stay light,
-           matching the mockup (the toggle lives in the Display page
-           header, implying it affects the content view). */
-        #contentArea[dark="true"] { background: #1E1B2E; }
-        #contentArea[dark="true"] #pageTitle { color: #F5F4FC; }
-        #contentArea[dark="true"] #pageSubtitle,
-        #contentArea[dark="true"] #cardSubtitle,
-        #contentArea[dark="true"] #sliderEndLabel,
-        #contentArea[dark="true"] #statusLabel,
-        #contentArea[dark="true"] #infoBannerBody { color: #B8B3CC; }
-        #contentArea[dark="true"] #cardTitle,
-        #contentArea[dark="true"] #sectionTitle,
-        #contentArea[dark="true"] #infoBannerTitle { color: #F5F4FC; }
-        #contentArea[dark="true"] QFrame#card {
+           Scoped via #mainWindow[dark="true"] so it reaches the sidebar
+           and title bar too, not just the page content. */
+        #mainWindow[dark="true"] #titleBar { background: #1E1B2E; border-bottom: 1px solid #3A3452; }
+        #mainWindow[dark="true"] #titleLabel { color: #F5F4FC; }
+        #mainWindow[dark="true"] #taglineLabel { color: #9C97B5; }
+        #mainWindow[dark="true"] #titleSep { color: #3A3452; }
+        #mainWindow[dark="true"] #titleBarBtn { color: #9C97B5; }
+        #mainWindow[dark="true"] #titleBarBtn:hover { background: #2A2640; color: #F5F4FC; }
+        #mainWindow[dark="true"] #closeBtn { color: #9C97B5; }
+
+        #mainWindow[dark="true"] #sidebar { background: #1E1B2E; border-right: 1px solid #3A3452; }
+        #mainWindow[dark="true"] QPushButton#navBtn { color: #9C97B5; }
+        #mainWindow[dark="true"] QPushButton#navBtn:checked { background: #2A2640; color: #A78BFA; border-left: 3px solid #7C5CFC; }
+        #mainWindow[dark="true"] QPushButton#navBtn:!checked:hover { background: #2A2640; color: #F5F4FC; }
+        #mainWindow[dark="true"] #statusCard { background: #2A2640; }
+        #mainWindow[dark="true"] #statusTitle { color: #F5F4FC; }
+        #mainWindow[dark="true"] #statusSubtitle { color: #9C97B5; }
+
+        #mainWindow[dark="true"] #contentArea { background: #1E1B2E; }
+        #mainWindow[dark="true"] #pageTitle { color: #F5F4FC; }
+        #mainWindow[dark="true"] #pageSubtitle,
+        #mainWindow[dark="true"] #cardSubtitle,
+        #mainWindow[dark="true"] #sliderEndLabel,
+        #mainWindow[dark="true"] #statusLabel,
+        #mainWindow[dark="true"] #infoBannerBody { color: #B8B3CC; }
+        #mainWindow[dark="true"] #cardTitle,
+        #mainWindow[dark="true"] #sectionTitle,
+        #mainWindow[dark="true"] #infoBannerTitle { color: #F5F4FC; }
+        #mainWindow[dark="true"] #badge { background: #3A3452; color: #C9BFF2; }
+        #mainWindow[dark="true"] QFrame#card {
             background: #2A2640; border: 1px solid #3A3452;
         }
-        #contentArea[dark="true"] QPushButton#presetBtn {
+        #mainWindow[dark="true"] QPushButton#presetBtn {
             background: #2A2640; border: 1px solid #3A3452; color: #F5F4FC;
         }
-        #contentArea[dark="true"] QPushButton#presetBtn:checked {
+        #mainWindow[dark="true"] QPushButton#presetBtn:checked {
             background: #3A3452; border: 1.5px solid #7C5CFC;
         }
-        #contentArea[dark="true"] QPushButton#restoreBtn {
+        #mainWindow[dark="true"] QPushButton#restoreBtn {
             background: #2A2640; border: 1px solid #3A3452; color: #F5F4FC;
         }
-        #contentArea[dark="true"] #infoBanner { background: #2A2640; }
+        #mainWindow[dark="true"] #infoBanner { background: #2A2640; }
     )");
 
     auto* root = new QVBoxLayout(this);
@@ -252,7 +283,7 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent) {
     pages_->addWidget(buildDisplayPage());
     pages_->addWidget(buildPlaceholderPage("Timer", "Scheduled on/off timers go here.", icons::clock(QColor(theme::kAccent), 28)));
     pages_->addWidget(buildPlaceholderPage("Focus", "Pomodoro-style focus sessions go here.", icons::target(QColor(theme::kAccent), 28)));
-    pages_->addWidget(buildPlaceholderPage("Options", "App preferences (autostart, hotkeys) go here.", icons::gear(QColor(theme::kAccent), 28)));
+    pages_->addWidget(buildOptionsPage());
     pages_->addWidget(buildPlaceholderPage("About", QString("Aura v%1 - built with Qt6.").arg(AURA_VERSION), icons::info(QColor(theme::kAccent), 28)));
     contentLayout->addWidget(pages_);
 
@@ -260,6 +291,10 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent) {
     root->addLayout(body, 1);
 
     buildTrayIcon();
+
+    nightLightTimer_ = new QTimer(this);
+    nightLightTimer_->setInterval(60 * 1000); // re-check once a minute
+    connect(nightLightTimer_, &QTimer::timeout, this, &MainWindow::checkNightLightSchedule);
 
     connect(qApp, &QApplication::aboutToQuit, this, [this]() {
         gammaBackend_->resetAll();
@@ -290,7 +325,7 @@ QWidget* MainWindow::buildTitleBar() {
 
     auto* sep = new QFrame(bar);
     sep->setFrameShape(QFrame::VLine);
-    sep->setStyleSheet("color: #EBE8F2;");
+    sep->setObjectName("titleSep");
     sep->setFixedHeight(16);
     layout->addWidget(sep);
 
@@ -329,23 +364,14 @@ QWidget* MainWindow::buildSidebar() {
     layout->setContentsMargins(0, 16, 0, 12);
     layout->setSpacing(2);
 
-    struct NavItem { const char* label; QIcon (*iconFn)(const QColor&, int); };
-    static const NavItem items[] = {
-        {"Display", icons::monitor},
-        {"Timer",   icons::clock},
-        {"Focus",   icons::target},
-        {"Options", icons::gear},
-        {"About",   icons::info},
-    };
-
     navGroup_ = new QButtonGroup(sidebar);
     navGroup_->setExclusive(true);
 
-    for (int i = 0; i < static_cast<int>(std::size(items)); ++i) {
-        auto* btn = new QPushButton(QString("  %1").arg(items[i].label), sidebar);
+    for (int i = 0; i < static_cast<int>(std::size(kNavItems)); ++i) {
+        auto* btn = new QPushButton(QString("  %1").arg(kNavItems[i].label), sidebar);
         btn->setObjectName("navBtn");
         btn->setCheckable(true);
-        btn->setIcon(items[i].iconFn(QColor(i == 0 ? theme::kAccent : theme::kTextSecondary), 18));
+        btn->setIcon(kNavItems[i].iconFn(QColor(i == 0 ? theme::kAccent : theme::kTextSecondary), 18));
         btn->setIconSize(QSize(18, 18));
         btn->setMinimumHeight(38);
         btn->setCursor(Qt::PointingHandCursor);
@@ -354,10 +380,13 @@ QWidget* MainWindow::buildSidebar() {
 
         // Swap the icon's color to match the text color per state (QIcon
         // is a static pixmap, so re-render it rather than trying to
-        // recolor via QSS, which can't reach into icon pixels).
-        auto iconFn = items[i].iconFn;
-        connect(btn, &QPushButton::toggled, btn, [btn, iconFn](bool checked) {
-            btn->setIcon(iconFn(QColor(checked ? theme::kAccent : theme::kTextSecondary), 18));
+        // recolor via QSS, which can't reach into icon pixels). Also
+        // re-applied on dark-mode toggle - see applyTheme().
+        auto iconFn = kNavItems[i].iconFn;
+        connect(btn, &QPushButton::toggled, btn, [this, btn, iconFn](bool checked) {
+            QColor c = checked ? QColor(theme::kAccent)
+                                : QColor(darkMode_ ? theme::kTextSecondaryOnDark : theme::kTextSecondary);
+            btn->setIcon(iconFn(c, 18));
         });
     }
     navGroup_->button(0)->setChecked(true);
@@ -478,9 +507,11 @@ QWidget* MainWindow::buildDisplayPage() {
     auto* modeToggleRow = new QHBoxLayout();
     modeToggleRow->setSpacing(6);
     auto* sunIcon = new QLabel(page);
+    sunIcon->setObjectName("modeSunIcon");
     sunIcon->setPixmap(icons::sun(QColor(theme::kTextSecondary), 16).pixmap(16, 16));
     darkModeToggle_ = new ToggleSwitch(page);
     auto* moonIcon = new QLabel(page);
+    moonIcon->setObjectName("modeMoonIcon");
     moonIcon->setPixmap(icons::moon(QColor(theme::kTextSecondary), 16).pixmap(16, 16));
     modeToggleRow->addWidget(sunIcon);
     modeToggleRow->addWidget(darkModeToggle_);
@@ -489,7 +520,7 @@ QWidget* MainWindow::buildDisplayPage() {
     outer->addLayout(headerRow);
 
     connect(darkModeToggle_, &ToggleSwitch::toggled, this, [this](bool on) {
-        applyContentTheme(on);
+        applyTheme(on);
     });
 
     // --- Temperature + Brightness cards, side by side ---
@@ -627,6 +658,20 @@ QWidget* MainWindow::buildDisplayPage() {
     nightLayout->addWidget(nightLightToggle_, 0, Qt::AlignVCenter);
     outer->addWidget(nightCard);
 
+    connect(nightLightToggle_, &ToggleSwitch::toggled, this, [this](bool on) {
+        nightLightEnabled_ = on;
+        if (on) {
+            nightLightTimer_->start();
+            checkNightLightSchedule(); // apply immediately rather than waiting up to 60s
+        } else {
+            nightLightTimer_->stop();
+            if (nightLightActive_) {
+                nightLightActive_ = false;
+                applyCurrentSettings(); // hand control back to whatever the sliders/preset show
+            }
+        }
+    });
+
     // --- Light Mode section (preset grid) ---
     auto* modeCard = makeCard(page);
     auto* modeLayout = new QVBoxLayout(modeCard);
@@ -707,6 +752,86 @@ QWidget* MainWindow::buildPlaceholderPage(const QString& title, const QString& b
     return page;
 }
 
+QWidget* MainWindow::buildOptionsPage() {
+    auto* page = new QWidget(this);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(28, 24, 28, 24);
+    layout->setSpacing(14);
+
+    auto* headerRow = new QHBoxLayout();
+    auto* iconLbl = new QLabel(page);
+    iconLbl->setPixmap(icons::gear(QColor(theme::kAccent), 28).pixmap(28, 28));
+    headerRow->addWidget(iconLbl);
+    auto* titleLbl = new QLabel("Options", page);
+    titleLbl->setObjectName("pageTitle");
+    headerRow->addWidget(titleLbl);
+    headerRow->addStretch(1);
+    layout->addLayout(headerRow);
+
+    auto* subtitleLbl = new QLabel("App preferences.", page);
+    subtitleLbl->setObjectName("pageSubtitle");
+    layout->addWidget(subtitleLbl);
+
+    auto* locationCard = makeCard(page);
+    auto* locLayout = new QVBoxLayout(locationCard);
+    locLayout->setContentsMargins(18, 16, 18, 16);
+    locLayout->setSpacing(8);
+
+    auto* locTitle = new QLabel("Location", locationCard);
+    locTitle->setObjectName("cardTitle");
+    locLayout->addWidget(locTitle);
+    auto* locSubtitle = new QLabel(
+        "Used to calculate today's sunrise/sunset for Night Light's auto "
+        "schedule. Not detected automatically - enter your coordinates "
+        "manually (e.g. from a maps app).", locationCard);
+    locSubtitle->setObjectName("cardSubtitle");
+    locSubtitle->setWordWrap(true);
+    locLayout->addWidget(locSubtitle);
+
+    auto* fieldsRow = new QHBoxLayout();
+    fieldsRow->setSpacing(16);
+
+    auto* latCol = new QVBoxLayout();
+    auto* latLabel = new QLabel("Latitude", locationCard);
+    latLabel->setObjectName("sliderEndLabel");
+    auto* latSpin = new QDoubleSpinBox(locationCard);
+    latSpin->setRange(-90.0, 90.0);
+    latSpin->setDecimals(4);
+    latSpin->setValue(locationLat_);
+    latSpin->setSuffix(QString::fromUtf8("\u00B0"));
+    latCol->addWidget(latLabel);
+    latCol->addWidget(latSpin);
+    fieldsRow->addLayout(latCol);
+
+    auto* lonCol = new QVBoxLayout();
+    auto* lonLabel = new QLabel("Longitude", locationCard);
+    lonLabel->setObjectName("sliderEndLabel");
+    auto* lonSpin = new QDoubleSpinBox(locationCard);
+    lonSpin->setRange(-180.0, 180.0);
+    lonSpin->setDecimals(4);
+    lonSpin->setValue(locationLon_);
+    lonSpin->setSuffix(QString::fromUtf8("\u00B0"));
+    lonCol->addWidget(lonLabel);
+    lonCol->addWidget(lonSpin);
+    fieldsRow->addLayout(lonCol);
+    fieldsRow->addStretch(1);
+
+    locLayout->addLayout(fieldsRow);
+    layout->addWidget(locationCard);
+
+    connect(latSpin, &QDoubleSpinBox::valueChanged, this, [this](double v) {
+        locationLat_ = v;
+        if (nightLightEnabled_) checkNightLightSchedule();
+    });
+    connect(lonSpin, &QDoubleSpinBox::valueChanged, this, [this](double v) {
+        locationLon_ = v;
+        if (nightLightEnabled_) checkNightLightSchedule();
+    });
+
+    layout->addStretch(1);
+    return page;
+}
+
 void MainWindow::buildTrayIcon() {
     trayIcon_ = new QSystemTrayIcon(makeAppIcon(), this);
     trayIcon_->setToolTip("Aura");
@@ -744,16 +869,52 @@ void MainWindow::buildTrayIcon() {
     }
 }
 
-void MainWindow::applyContentTheme(bool dark) {
-    if (!contentArea_) return;
-    contentArea_->setProperty("dark", dark);
-    style()->unpolish(contentArea_);
-    style()->polish(contentArea_);
-    for (QObject* child : contentArea_->findChildren<QWidget*>()) {
-        auto* w = qobject_cast<QWidget*>(child);
-        if (w) { style()->unpolish(w); style()->polish(w); }
+void MainWindow::applyTheme(bool dark) {
+    darkMode_ = dark;
+
+    // Repolish the whole window (not just contentArea_) so the QSS
+    // attribute-selector rules below (scoped to #mainWindow[dark="true"])
+    // take effect on the sidebar and title bar too, not just the page
+    // content - see the earlier bug report: dark mode previously only
+    // changed the content area and left the sidebar/title bar white.
+    setProperty("dark", dark);
+    style()->unpolish(this);
+    style()->polish(this);
+    for (QWidget* w : findChildren<QWidget*>()) {
+        style()->unpolish(w);
+        style()->polish(w);
     }
-    contentArea_->update();
+    update();
+
+    // Re-render icons that were baked as static pixmaps at a fixed color -
+    // QSS can restyle backgrounds/text/borders live via the repolish
+    // above, but it has no way to recolor pixels already rendered into a
+    // QIcon's pixmap, so those need to be explicitly redrawn here.
+    const QColor secondary(dark ? theme::kTextSecondaryOnDark : theme::kTextSecondary);
+    const QColor primary(dark ? theme::kTextPrimaryOnDark : theme::kTextPrimary);
+
+    if (navGroup_) {
+        for (QAbstractButton* btn : navGroup_->buttons()) {
+            int id = navGroup_->id(btn);
+            if (id < 0 || static_cast<size_t>(id) >= std::size(kNavItems)) continue;
+            QColor c = btn->isChecked() ? QColor(theme::kAccent) : secondary;
+            btn->setIcon(kNavItems[id].iconFn(c, 18));
+        }
+    }
+    if (auto* restoreBtn = findChild<QPushButton*>("restoreBtn")) {
+        restoreBtn->setIcon(icons::restore(primary, 14));
+    }
+    if (auto* sunIcon = findChild<QLabel*>("modeSunIcon")) {
+        sunIcon->setPixmap(icons::sun(secondary, 16).pixmap(16, 16));
+    }
+    if (auto* moonIcon = findChild<QLabel*>("modeMoonIcon")) {
+        moonIcon->setPixmap(icons::moon(secondary, 16).pixmap(16, 16));
+    }
+    if (auto* bannerClose = findChild<QPushButton*>("bannerCloseBtn")) {
+        bannerClose->setIcon(icons::closeX(secondary, 14));
+    }
+    if (nightLightToggle_) nightLightToggle_->setDarkMode(dark);
+    if (darkModeToggle_) darkModeToggle_->setDarkMode(dark);
 }
 
 void MainWindow::updateSliderBadges() {
@@ -777,6 +938,45 @@ void MainWindow::applyCurrentSettings() {
     }
 
     updateStatusText();
+}
+
+void MainWindow::checkNightLightSchedule() {
+    if (!nightLightEnabled_) return;
+
+    const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
+    const int dayOfYear = nowUtc.date().dayOfYear();
+    const double nowMinutesUtc = nowUtc.time().hour() * 60.0 + nowUtc.time().minute();
+
+    SunTimes times = calculateSunTimes(locationLat_, locationLon_, dayOfYear);
+
+    // Polar day/night, or any other case where sunrise/sunset don't both
+    // exist: leave whatever the user has set alone rather than guessing.
+    if (!times.sunriseMinutesUtc || !times.sunsetMinutesUtc) {
+        return;
+    }
+
+    // This simple comparison assumes sunrise < sunset within the same UTC
+    // day, which holds for the vast majority of latitudes/longitudes -
+    // right at the international date line it can be off by a day, which
+    // is an acceptable rough edge for a "warm the screen up at night"
+    // feature rather than a precision astronomy tool.
+    const bool isNight = nowMinutesUtc < *times.sunriseMinutesUtc
+                       || nowMinutesUtc > *times.sunsetMinutesUtc;
+
+    if (isNight && !nightLightActive_) {
+        // A fixed warm/dim override, independent of whatever preset or
+        // manual slider values are showing - Night Light steps back out
+        // of the way during the day and lets applyCurrentSettings() (i.e.
+        // whatever the sliders/preset show) take over again.
+        constexpr int kNightKelvin = 3400;
+        constexpr float kNightBrightness = 0.80f;
+        auto ramp = careueyes::buildGammaRamp(kNightKelvin, kNightBrightness);
+        gammaBackend_->applyRampAll(ramp);
+        nightLightActive_ = true;
+    } else if (!isNight && nightLightActive_) {
+        nightLightActive_ = false;
+        applyCurrentSettings();
+    }
 }
 
 void MainWindow::applyPreset(int index) {

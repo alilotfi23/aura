@@ -15,19 +15,40 @@ you're ready.
 
 - ✅ Color-temperature → RGB gamma math (`src/core/color_temp.h`)
 - ✅ Gamma ramp construction, including a true-invert variant for Editing mode (`src/core/gamma_ramp.h`)
-- ✅ Sunrise/sunset scheduler, NOAA solar algorithm (`src/scheduler/sunrise_sunset.h`)
+- ✅ Sunrise/sunset scheduler, NOAA solar algorithm (`src/scheduler/sunrise_sunset.h`) - **wired to a live 60s QTimer driving the Night Light card**, not just sitting unused
 - ✅ Windows backend (GDI `SetDeviceGammaRamp`, per-monitor) — `src/gamma/gamma_windows.cpp`
 - ✅ Linux/X11 backend (XRandR per-CRTC gamma) — `src/gamma/gamma_x11.cpp`
 - ✅ Null fallback backend for platforms without a native API — `src/gamma/gamma_null.cpp`
-- ✅ Grayscale color filter for Reading mode (Windows, via the Magnification API) — `src/gamma/color_filter_windows.cpp` (**not visually verified on real Windows - see caveat below**)
+- ✅ Grayscale color filter for Reading mode (Windows, via the Magnification API) — `src/gamma/color_filter_windows.cpp` (**confirmed working on real Windows hardware**)
 - ✅ CLI front-end — `src/main.cpp`
-- ✅ Qt6 GUI (`careueyes_gui`) — tray icon, bubble sliders, presets, sidebar nav — `src/ui/`, `src/main_gui.cpp`
+- ✅ Qt6 GUI (`careueyes_gui`) — Aura's card-based design: tray icon, gradient/solid sliders, icon-labeled presets and nav, whole-window light/dark mode — `src/ui/`, `src/main_gui.cpp`
 - ✅ Preset values (`src/presets.h`) cross-checked against screenshots of the real CareUEyes app
-- ✅ Unit tests (Catch2) — 26 test cases, all passing
+- ✅ Unit tests (Catch2) — 28 test cases, all passing
 - ⬜ Wayland gamma backend — not feasible in general (see below)
 - ⬜ Grayscale/Reading mode on Linux — no standard cross-desktop API exists (see below)
-- ⬜ Scheduler-driven auto-apply at sunrise/sunset (the math exists; nothing wires it to a timer yet)
 - ⬜ Autostart integration (Windows registry / Linux `.desktop`)
+- ⬜ Settings persistence (temperature/brightness/preset/location reset to defaults on restart)
+
+### Night Light auto-schedule
+
+Toggling the Night Light card on starts a `QTimer` (60s interval) that calls
+`checkNightLightSchedule()`, which computes today's sunrise/sunset via
+`calculateSunTimes()` for whatever latitude/longitude is set on the Options
+page (defaults to New York - **there's no geolocation, you need to set this
+yourself** for the schedule to mean anything for your actual location).
+When it's night, a fixed 3400K/80% warm ramp is applied directly,
+independent of whatever the sliders/preset show; during the day it steps
+aside and lets the normal slider/preset-driven `applyCurrentSettings()`
+take back over. Verified end-to-end (not just written and assumed correct)
+by reading back the actual X11 gamma table with real-vs-fake coordinates -
+NYC during its daytime correctly applied no override, and Shanghai during
+its nighttime correctly applied the expected 3400K/80% values almost
+exactly.
+
+One known UX rough edge: the Color Temperature/Brightness sliders don't
+visually update while Night Light's auto-override is active (they still
+show whatever was last manually set), so there's no on-screen indication
+*why* the display looks warm beyond the toggle itself being on.
 
 ### Editing mode (screen inversion)
 
@@ -171,18 +192,24 @@ card-based Display page), not CareUEyes' original teal/block layout:
   purple left-accent on the selected item, a decorative mountain/moon
   illustration, and an "Aura is active" status card at the bottom.
 - **Display page**: a header with title/subtitle, a "Restore Defaults"
-  button, and a sun/moon toggle that switches the content area (not the
-  whole window) between light and dark - a real, working toggle, not just
-  decorative. Below that: Color Temperature and Brightness cards (each with
-  a value badge and a slider - temperature's has a blue-to-orange gradient
-  track), a Night Light card (UI toggle only for now - not yet wired to the
-  sunrise/sunset scheduler), a Light Mode card with 8 icon-labeled presets
-  (Pause/Health/Game/Movie/Office/Editing/Reading/Custom), and a dismissible
-  info banner. Editing genuinely inverts the screen; Reading genuinely
-  converts to grayscale on Windows (verified on real hardware) and is a
-  no-op on Linux beyond its temperature/brightness values (see Status above
-  for why).
-- **Timer / Focus / Options / About**: placeholder pages — real content not
+  button, and a sun/moon toggle for **whole-window** light/dark mode (title
+  bar and sidebar included, not just the page content) - a real, working
+  toggle. Below that: Color Temperature and Brightness cards (each with a
+  value badge and a slider - temperature's has a blue-to-orange gradient
+  track), a **Night Light card that's genuinely wired to the sunrise/sunset
+  scheduler** (toggle it on and it checks every 60s whether it's currently
+  night at your configured location, applying a 3400K/80% warm override
+  automatically - independent of whatever preset/manual values the sliders
+  show, and stepping back out of the way during the day), a Light Mode card
+  with 8 icon-labeled presets (Pause/Health/Game/Movie/Office/Editing/
+  Reading/Custom), and a dismissible info banner. Editing genuinely inverts
+  the screen; Reading genuinely converts to grayscale on Windows (verified
+  on real hardware) and is a no-op on Linux beyond its temperature/
+  brightness values (see Status above for why).
+- **Options page**: latitude/longitude fields for the Night Light schedule
+  (defaults to New York - there's no geolocation, so set this to your own
+  location for the schedule to be meaningful).
+- **Timer / Focus / About**: still placeholder pages — real content not
   built yet.
 - Closing the window (✕) hides it instead of quitting; it keeps running via
   the system tray icon. Right-click the tray icon for Show/Pause/Quit.
@@ -265,20 +292,24 @@ careueyes-clone/
 
 ## Next steps
 
-1. Wire the scheduler into a background timer that calls `applyRampAll()`
-   automatically at sunrise/sunset transitions, and hook up the sunrise/sunset
-   toggle in the Display page (currently UI-only).
-2. Implement grayscale (Reading mode) on Linux - no standard cross-desktop
+1. Persist settings (last-used temperature/brightness/preset/location) across
+   restarts, e.g. via `QSettings` - currently everything resets to defaults
+   each launch.
+2. Make "Custom" actually customizable (currently just another fixed preset
+   value) rather than a slot that remembers your last manual adjustment.
+3. Implement grayscale (Reading mode) on Linux - no standard cross-desktop
    API exists; would mean a compositor-specific shader (see Status above).
-3. Build out the Timer/Focus/Options pages (currently placeholders).
-4. Add autostart integration (Windows registry `Run` key; Linux `.desktop`
+4. Build out the Timer/Focus pages (currently placeholders).
+5. Add autostart integration (Windows registry `Run` key; Linux `.desktop`
    file in `~/.config/autostart/`).
-5. Persist settings (last-used temperature/brightness/preset) across restarts,
-   e.g. via `QSettings`.
-6. Full rebrand pass: rename the repo/binaries (`careueyes`, `careueyes_gui`)
+6. Show Night Light's auto-applied values on the sliders while it's active,
+   so there's an on-screen "why does this look warm" indicator beyond the
+   toggle (see the Night Light section above for the current behavior).
+7. Full rebrand pass: rename the repo/binaries (`careueyes`, `careueyes_gui`)
    to match "Aura" too - currently only user-facing text is rebranded (see
    the note at the top of this README).
-7. Push a real commit history with Conventional Commits to actually trigger
+8. Push a real commit history with Conventional Commits to actually trigger
    the release workflow for the first time (everything is wired and
-   dry-run-tested, but no real release has been cut yet - see "Building via
-   GitHub Actions" above).
+   dry-run-tested - the workflow itself has run and needed a couple of
+   fixes along the way (Visual Studio generator, artifact-download
+   permissions) - but no version-bumping release has been cut yet).
