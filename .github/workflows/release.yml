@@ -15,6 +15,7 @@ on:
 permissions:
   contents: write   # semantic-release needs to push a tag + release commit
   issues: write      # @semantic-release/github comments on related issues/PRs
+  actions: read
 
 jobs:
   release:
