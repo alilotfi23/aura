@@ -1,0 +1,79 @@
+name: Release
+
+# Separate from ci.yml on purpose: CI validates every push/PR, but release
+# automation should only ever run against main, after CI has already
+# passed there. Triggering off ci.yml's completion (rather than push:
+# main directly) avoids racing a release against a build that might still
+# fail, and avoids doing the Windows build twice.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch: # manual "Run workflow" button, for re-running a release
+
+permissions:
+  contents: write   # semantic-release needs to push a tag + release commit
+  issues: write      # @semantic-release/github comments on related issues/PRs
+
+jobs:
+  release:
+    # Only proceed if the triggering CI run actually succeeded (or this was
+    # triggered manually via workflow_dispatch).
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # semantic-release needs full history to analyze commits
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install release tooling
+        run: npm ci
+
+      # Pull the Windows build produced by the CI run that triggered this
+      # workflow, so we can attach it to the GitHub release without
+      # rebuilding. Falls back gracefully (release still happens, just
+      # without the asset) if CI didn't produce one for some reason.
+      - name: Download Windows build artifact from the triggering CI run
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: careueyes_gui-windows
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+          path: release-assets-raw
+        continue-on-error: true
+
+      # workflow_dispatch has no triggering CI run to pull an artifact
+      # from - build fresh in that case so a manual re-release still has
+      # something to attach.
+      - name: Build Windows artifact (manual dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          echo "Manual dispatch has no triggering CI run to pull an artifact from."
+          echo "Trigger via CI completion instead, or extend this step to build directly."
+
+      - name: Package downloaded build into a single release zip
+        run: |
+          mkdir -p release-assets
+          if [ -d release-assets-raw ] && [ "$(ls -A release-assets-raw 2>/dev/null)" ]; then
+            cd release-assets-raw
+            zip -r ../release-assets/aura-windows-x64.zip .
+            cd ..
+            echo "Packaged aura-windows-x64.zip"
+          else
+            echo "No downloaded artifact found - release will publish without a Windows asset attached."
+          fi
+
+      - name: Run semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx semantic-release

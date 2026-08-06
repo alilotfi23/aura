@@ -1,4 +1,4 @@
-name: Build Windows GUI
+name: CI
 
 # Runs on every push/PR, and can also be triggered manually from the
 # Actions tab ("Run workflow" button) via workflow_dispatch.

@@ -1,10 +1,22 @@
 cmake_minimum_required(VERSION 3.16)
-project(careueyes_clone CXX)
+# VERSION here is the single source of truth for Aura's version number.
+# The release workflow (.github/workflows/release.yml) bumps this line
+# automatically via semantic-release + @semantic-release/exec - see
+# .releaserc.json. Don't hand-edit the number outside of a release;
+# semantic-release derives it from Conventional Commits history.
+project(careueyes_clone VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(BUILD_TESTS "Build unit tests" ON)
+
+# --- Generated version header ------------------------------------------------
+configure_file(
+    ${CMAKE_SOURCE_DIR}/src/version.h.in
+    ${CMAKE_BINARY_DIR}/generated/version.h
+    @ONLY
+)
 
 # --- Platform detection for the gamma backend -------------------------------
 set(GAMMA_SOURCES src/gamma/gamma_null.cpp)
@@ -37,7 +49,7 @@ add_library(careueyes_core STATIC
     ${GAMMA_SOURCES}
     ${COLOR_FILTER_SOURCES}
 )
-target_include_directories(careueyes_core PUBLIC src)
+target_include_directories(careueyes_core PUBLIC src ${CMAKE_BINARY_DIR}/generated)
 set_target_properties(careueyes_core PROPERTIES LINKER_LANGUAGE CXX)
 
 if(HAVE_X11_BACKEND)
@@ -65,6 +77,10 @@ if(BUILD_GUI)
         add_executable(careueyes_gui
             src/main_gui.cpp
             src/ui/theme.h
+            src/ui/icons.h
+            src/ui/icons.cpp
+            src/ui/sidebar_illustration.h
+            src/ui/sidebar_illustration.cpp
             src/ui/main_window.h
             src/ui/main_window.cpp
             src/ui/bubble_slider.h

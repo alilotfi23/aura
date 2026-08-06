@@ -3,6 +3,7 @@ add_executable(careueyes_tests
     test_color_temp.cpp
     test_gamma_ramp.cpp
     test_sunrise_sunset.cpp
+    test_version.cpp
 )
 
 target_include_directories(careueyes_tests PRIVATE

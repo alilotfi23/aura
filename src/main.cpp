@@ -18,6 +18,7 @@
 #include "core/gamma_ramp.h"
 #include "scheduler/sunrise_sunset.h"
 #include "gamma/gamma_backend.h"
+#include "version.h"
 
 namespace {
 
@@ -29,7 +30,8 @@ void printUsage() {
         "  --brightness <0-100>  Set brightness percent (default 100)\n"
         "  --reset                Restore normal display (identity gamma ramp)\n"
         "  --list-monitors        List detected monitors\n"
-        "  --sun-times --lat <deg> --lon <deg>   Print today's sunrise/sunset (UTC)\n";
+        "  --sun-times --lat <deg> --lon <deg>   Print today's sunrise/sunset (UTC)\n"
+        "  --version, -v          Print version and exit\n";
 }
 
 int dayOfYearUtcNow() {
@@ -72,6 +74,10 @@ int main(int argc, char** argv) {
         else if (arg == "--lat") { lat = std::stod(nextVal("--lat")); haveLat = true; }
         else if (arg == "--lon") { lon = std::stod(nextVal("--lon")); haveLon = true; }
         else if (arg == "--help" || arg == "-h") { printUsage(); return 0; }
+        else if (arg == "--version" || arg == "-v") {
+            std::cout << "aura " << AURA_VERSION << "\n";
+            return 0;
+        }
         else {
             std::cerr << "Unknown argument: " << arg << "\n";
             printUsage();

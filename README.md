@@ -51,18 +51,64 @@ Given that, GUI testing here now verifies correctness by directly reading back t
 
 ## Building via GitHub Actions (recommended for getting a Windows .exe)
 
-If you don't want to fight local MSVC/Qt toolchain installs, `.github/workflows/build-windows.yml`
-builds `careueyes_gui.exe` on GitHub's own Windows runner, which has MSVC preinstalled;
-[jurplel/install-qt-action](https://github.com/jurplel/install-qt-action) fetches a matching
-prebuilt Qt automatically — no local Qt/Visual Studio setup required.
+There are two separate workflows, on purpose - CI validates every push/PR,
+release automation only runs after CI passes on `main` and is driven by
+commit messages, not manual version bumps:
 
-1. Push this repo to GitHub (create a repo, then `git init && git add . && git commit -m "init" && git push`).
-2. Go to the **Actions** tab on GitHub. The workflow runs automatically on push, or click
-   **"Run workflow"** under "Build Windows GUI" to trigger it manually.
-3. Once it finishes (a few minutes), open the completed run and download the
-   **`careueyes_gui-windows`** artifact — a zip containing `careueyes_gui.exe`,
-   `careueyes.exe`, and all the Qt DLLs it needs, ready to run standalone on
-   any Windows machine (no Qt install required on the target machine).
+- **`.github/workflows/ci.yml`** ("CI") - builds `careueyes_gui.exe` on
+  GitHub's Windows runner (MSVC preinstalled) and runs the test suite, on
+  every push and PR. [jurplel/install-qt-action](https://github.com/jurplel/install-qt-action)
+  fetches a matching prebuilt Qt automatically - no local Qt/Visual Studio
+  setup required.
+- **`.github/workflows/release.yml`** ("Release") - runs after CI succeeds
+  on `main`, uses [semantic-release](https://semantic-release.gitbook.io/)
+  to figure out the next version number from your commit messages, updates
+  `CHANGELOG.md` and `CMakeLists.txt`'s version, tags it, and publishes a
+  GitHub Release with the Windows build attached as a zip.
+
+1. Push this repo to GitHub (create a repo, then `git init && git add . && git commit -m "feat: initial commit" && git push`).
+2. Go to the **Actions** tab. CI runs automatically; once it succeeds on
+   `main`, Release runs automatically right after.
+3. **Without a release** (any push/PR): open the completed CI run and
+   download the **`careueyes_gui-windows`** artifact - a zip with
+   `careueyes_gui.exe`, `careueyes.exe`, and the Qt DLLs it needs.
+4. **With a release** (a `main` push that CI passed): check the
+   **Releases** page on the repo sidebar instead - each release has
+   `aura-windows-x64.zip` attached, plus auto-generated release notes.
+
+### Commit message format (drives versioning)
+
+semantic-release reads [Conventional Commits](https://www.conventionalcommits.org/)
+to decide the next version - no manual "bump to 1.2.0" step:
+
+| Commit prefix | Effect |
+|---|---|
+| `fix: ...` | Patch release (0.1.0 → 0.1.1) |
+| `feat: ...` | Minor release (0.1.0 → 0.2.0) |
+| `feat!: ...` or a `BREAKING CHANGE:` footer | Major release (0.1.0 → 1.0.0) |
+| `chore: ...`, `docs: ...`, `refactor: ...`, etc. | No release triggered |
+
+Only commits on `main` count. If nothing release-worthy landed, the
+Release workflow runs and simply does nothing (not an error - semantic-release
+exits cleanly when there's nothing to release).
+
+### Trying the release config locally before pushing
+
+`.releaserc.json` and `scripts/bump-version.sh` can be sanity-checked
+without touching GitHub:
+
+```bash
+npm install
+git init && git add -A && git commit -m "feat: initial commit"
+git remote add origin <path-to-a-local-bare-repo-or-your-real-repo>
+GITHUB_TOKEN=<token> npx semantic-release --dry-run --no-ci
+```
+
+`--dry-run` skips the actual publish/push step but still runs commit
+analysis and shows what version/notes it would produce. Note: the
+`@semantic-release/github` plugin's `verifyConditions` step needs a real
+GitHub repo + valid token to fully pass, even in dry-run - see the plugin's
+own docs if you want to test that part locally too.
 
 ## Building locally
 
@@ -110,20 +156,32 @@ careueyes --temp 3400 --brightness 80      # set 3400K, 80% brightness, all moni
 careueyes --reset                          # restore normal display
 careueyes --list-monitors                  # show detected monitor IDs
 careueyes --sun-times --lat 40.71 --lon -74.01   # today's sunrise/sunset (UTC)
+careueyes --version                        # print the current version (see CMakeLists.txt/version.h.in)
 ```
 
 ## Usage (GUI)
 
-Run `careueyes_gui`. It opens a frameless window styled after the CareUEyes
-reference screenshot:
+Run `careueyes_gui`. It opens a frameless window with Aura's own card-based
+design (see the mockup this was built against - a purple/violet theme with
+a white icon-labeled sidebar, an "Aura is active" status card, and a
+card-based Display page), not CareUEyes' original teal/block layout:
 
-- **Display** page: temperature + brightness sliders (each with a floating
-  value "bubble" that tracks the handle), a sunrise/sunset toggle (UI only
-  for now — not yet wired to the scheduler), and 8 preset buttons
-  (Pause/Health/Game/Movie/Office/Editing/Reading/Custom). Editing genuinely
-  inverts the screen; Reading genuinely converts to grayscale on Windows
-  (unverified - see Status above) and is a no-op on Linux beyond its
-  temperature/brightness values.
+- **Title bar**: logo + "Aura" + tagline, minimize/maximize/close.
+- **Sidebar**: icon-labeled nav (Display/Timer/Focus/Options/About) with a
+  purple left-accent on the selected item, a decorative mountain/moon
+  illustration, and an "Aura is active" status card at the bottom.
+- **Display page**: a header with title/subtitle, a "Restore Defaults"
+  button, and a sun/moon toggle that switches the content area (not the
+  whole window) between light and dark - a real, working toggle, not just
+  decorative. Below that: Color Temperature and Brightness cards (each with
+  a value badge and a slider - temperature's has a blue-to-orange gradient
+  track), a Night Light card (UI toggle only for now - not yet wired to the
+  sunrise/sunset scheduler), a Light Mode card with 8 icon-labeled presets
+  (Pause/Health/Game/Movie/Office/Editing/Reading/Custom), and a dismissible
+  info banner. Editing genuinely inverts the screen; Reading genuinely
+  converts to grayscale on Windows (verified on real hardware) and is a
+  no-op on Linux beyond its temperature/brightness values (see Status above
+  for why).
 - **Timer / Focus / Options / About**: placeholder pages — real content not
   built yet.
 - Closing the window (✕) hides it instead of quitting; it keeps running via
@@ -160,31 +218,48 @@ desktop environments you want to support first.
 ```
 careueyes-clone/
 ├── CMakeLists.txt
+├── package.json                 semantic-release tooling only (no runtime JS)
+├── package-lock.json
+├── .releaserc.json               semantic-release plugin pipeline config
+├── .gitignore
+├── scripts/
+│   └── bump-version.sh          Rewrites CMakeLists.txt's VERSION (called by release CI)
+├── .github/workflows/
+│   ├── ci.yml                   Build + test on every push/PR
+│   └── release.yml              semantic-release, after CI passes on main
 ├── src/
-│   ├── main.cpp                 CLI entry point
+│   ├── main.cpp                 CLI entry point (--temp/--reset/--version/etc.)
 │   ├── main_gui.cpp             Qt GUI entry point
-│   ├── presets.h                Named (kelvin, brightness) preset table
+│   ├── presets.h                Preset table (kelvin, brightness, invert, grayscale)
+│   ├── version.h.in              Templated by CMake into <build>/generated/version.h
 │   ├── core/
 │   │   ├── color_temp.h         Kelvin -> RGB factor math
-│   │   └── gamma_ramp.h         256-entry gamma ramp builder
+│   │   └── gamma_ramp.h         256-entry gamma ramp builder + inverted-ramp variant
 │   ├── scheduler/
 │   │   └── sunrise_sunset.h     NOAA sunrise/sunset calculation
 │   ├── gamma/
-│   │   ├── gamma_backend.h      Platform-agnostic interface
+│   │   ├── gamma_backend.h      Platform-agnostic gamma interface
 │   │   ├── gamma_windows.cpp    GDI backend (compiled on Windows only)
 │   │   ├── gamma_x11.cpp        XRandR backend (compiled on Linux w/ X11 dev libs)
-│   │   └── gamma_null.cpp       No-op fallback
+│   │   ├── gamma_null.cpp       No-op gamma fallback
+│   │   ├── color_filter_backend.h   Interface for effects a gamma ramp can't do (grayscale)
+│   │   ├── color_filter_windows.cpp Grayscale via Windows Magnification API
+│   │   └── color_filter_null.cpp    No-op fallback (Linux - no standard API exists)
 │   └── ui/
-│       ├── main_window.h/.cpp   Top-level frameless window, sidebar nav, Display page
-│       ├── bubble_slider.h/.cpp Custom QSlider with a floating value bubble
+│       ├── theme.h              Aura's color palette (single source of truth for QSS + painters)
+│       ├── icons.h/.cpp         Hand-drawn line icon set (QPainter, ~18 icons)
+│       ├── sidebar_illustration.h/.cpp  Mountain/moon scene at the bottom of the sidebar
+│       ├── main_window.h/.cpp   Top-level frameless window: title bar, sidebar, card-based Display page
+│       ├── bubble_slider.h/.cpp Floating-value-bubble QSlider (not currently used by main_window - kept for reuse, e.g. Timer page)
 │       ├── toggle_switch.h/.cpp Self-drawn pill toggle switch
-│       └── app_icon.h/.cpp      Generated placeholder app icon (QPainter)
+│       └── app_icon.h/.cpp      Generated app icon/logo (QPainter) - violet sparkle mark
 └── tests/
     ├── CMakeLists.txt
     ├── test_main.cpp            Catch2 main()
     ├── test_color_temp.cpp
-    ├── test_gamma_ramp.cpp
+    ├── test_gamma_ramp.cpp      Includes invert-ramp math tests
     ├── test_sunrise_sunset.cpp
+    ├── test_version.cpp         Confirms the CMake->version.h substitution actually ran
     └── thirdparty/catch.hpp     Catch2 v2.13.10 (single header, vendored)
 ```
 
@@ -193,9 +268,17 @@ careueyes-clone/
 1. Wire the scheduler into a background timer that calls `applyRampAll()`
    automatically at sunrise/sunset transitions, and hook up the sunrise/sunset
    toggle in the Display page (currently UI-only).
-2. Replace the generated placeholder app icon with real artwork/branding.
-3. Build out the Timer/Focus/Options/About pages (currently placeholders).
+2. Implement grayscale (Reading mode) on Linux - no standard cross-desktop
+   API exists; would mean a compositor-specific shader (see Status above).
+3. Build out the Timer/Focus/Options pages (currently placeholders).
 4. Add autostart integration (Windows registry `Run` key; Linux `.desktop`
    file in `~/.config/autostart/`).
 5. Persist settings (last-used temperature/brightness/preset) across restarts,
    e.g. via `QSettings`.
+6. Full rebrand pass: rename the repo/binaries (`careueyes`, `careueyes_gui`)
+   to match "Aura" too - currently only user-facing text is rebranded (see
+   the note at the top of this README).
+7. Push a real commit history with Conventional Commits to actually trigger
+   the release workflow for the first time (everything is wired and
+   dry-run-tested, but no real release has been cut yet - see "Building via
+   GitHub Actions" above).

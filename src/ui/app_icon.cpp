@@ -3,9 +3,28 @@
 #include <QPixmap>
 #include <QPainter>
 #include <QPainterPath>
-#include <QRadialGradient>
 
 namespace careueyes::ui {
+
+namespace {
+
+// A single 4-pointed "sparkle" star: two concave-sided triangles joined at
+// their tips, drawn via cubic curves so the points taper smoothly rather
+// than looking like a rigid diamond. cx/cy = center, r = point-to-point
+// radius.
+QPainterPath sparkleStar(qreal cx, qreal cy, qreal r) {
+    QPainterPath path;
+    const qreal pull = r * 0.32; // how much the sides curve inward
+    path.moveTo(cx, cy - r);
+    path.cubicTo(cx + pull, cy - pull, cx + pull, cy - pull, cx + r, cy);
+    path.cubicTo(cx + pull, cy + pull, cx + pull, cy + pull, cx, cy + r);
+    path.cubicTo(cx - pull, cy + pull, cx - pull, cy + pull, cx - r, cy);
+    path.cubicTo(cx - pull, cy - pull, cx - pull, cy - pull, cx, cy - r);
+    path.closeSubpath();
+    return path;
+}
+
+} // namespace
 
 QIcon makeAppIcon() {
     const int size = 64;
@@ -14,33 +33,14 @@ QIcon makeAppIcon() {
 
     QPainter p(&pixmap);
     p.setRenderHint(QPainter::Antialiasing);
-
-    // Soft outer "aura" glow ring, tying the icon to the app name - a subtle
-    // radial gradient rather than a hard edge, matching the modern-minimal
-    // theme's preference for soft tints over solid blocks.
-    QRadialGradient glow(size / 2.0, size / 2.0, size / 2.0);
-    glow.setColorAt(0.72, QColor(theme::kAccent));
-    glow.setColorAt(1.0, QColor(0x7C, 0x5C, 0xFC, 0));
     p.setPen(Qt::NoPen);
-    p.setBrush(glow);
-    p.drawEllipse(0, 0, size, size);
-
-    // Solid violet core circle.
     p.setBrush(QColor(theme::kAccent));
-    p.drawEllipse(6, 6, size - 12, size - 12);
 
-    // Eye shape (almond outline) in white - keeps the eye-care motif from
-    // the original reference design, just recolored.
-    QPainterPath eye;
-    eye.moveTo(12, 32);
-    eye.cubicTo(21, 16, 43, 16, 52, 32);
-    eye.cubicTo(43, 48, 21, 48, 12, 32);
-    p.setBrush(Qt::white);
-    p.drawPath(eye);
-
-    // Pupil.
-    p.setBrush(QColor(theme::kAccent));
-    p.drawEllipse(QPointF(32, 32), 8, 8);
+    // Main sparkle, slightly upper-left of center.
+    p.drawPath(sparkleStar(26, 26, 22));
+    // Small satellite sparkle, lower-right - matches the two-star "sparkles"
+    // motif from the mockup's logo mark.
+    p.drawPath(sparkleStar(46, 46, 9));
 
     p.end();
     return QIcon(pixmap);
