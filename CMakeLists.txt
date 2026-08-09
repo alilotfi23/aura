@@ -46,6 +46,10 @@ add_library(careueyes_core STATIC
     src/scheduler/sunrise_sunset.h
     src/gamma/gamma_backend.h
     src/gamma/color_filter_backend.h
+    src/autostart.h
+    src/autostart_windows.cpp
+    src/autostart_linux.cpp
+    src/autostart_null.cpp
     ${GAMMA_SOURCES}
     ${COLOR_FILTER_SOURCES}
 )

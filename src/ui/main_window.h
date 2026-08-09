@@ -12,6 +12,7 @@
 //
 #include <QWidget>
 #include <QPoint>
+#include <QByteArray>
 #include <memory>
 
 #include "gamma/gamma_backend.h"
@@ -25,6 +26,7 @@ class QSystemTrayIcon;
 class QSlider;
 class QTimer;
 class QDoubleSpinBox;
+class QSpinBox;
 
 namespace careueyes::ui {
 
@@ -48,6 +50,8 @@ private:
     QWidget* buildSidebar();
     QWidget* buildDisplayPage();
     QWidget* buildOptionsPage();
+    QWidget* buildTimerPage();
+    QWidget* buildFocusPage();
     QWidget* buildPlaceholderPage(const QString& title, const QString& body,
                                    const QIcon& icon);
     QWidget* buildStatusCard();
@@ -55,12 +59,19 @@ private:
     void buildTrayIcon();
     void applyTheme(bool dark);
     void checkNightLightSchedule();
+    void checkEyeBreakReminder();
+    void pomodoroTick();
+    void updatePomodoroDisplay();
+    void togglePomodoroRunning();
+    void resetPomodoro();
 
     void applyCurrentSettings();
     void applyPreset(int index);
     void resetToNormal();
     void updateStatusText();
     void updateSliderBadges();
+    void loadSettings();
+    void saveSettings();
 
     std::unique_ptr<IGammaBackend> gammaBackend_;
     std::unique_ptr<IColorFilterBackend> colorFilterBackend_;
@@ -75,6 +86,27 @@ private:
 
     ToggleSwitch* nightLightToggle_ = nullptr;
     ToggleSwitch* darkModeToggle_ = nullptr;
+    ToggleSwitch* autostartToggle_ = nullptr;
+    ToggleSwitch* eyeBreakToggle_ = nullptr;
+
+    // --- Timer page: eye break reminders (20-20-20 rule style) ---
+    QTimer* eyeBreakTimer_ = nullptr;
+    bool eyeBreakEnabled_ = false;
+    int eyeBreakIntervalMinutes_ = 20;
+
+    // --- Focus page: Pomodoro-style work/break timer ---
+    QTimer* pomodoroTimer_ = nullptr;
+    enum class PomodoroPhase { Idle, Work, Break };
+    PomodoroPhase pomodoroPhase_ = PomodoroPhase::Idle;
+    bool pomodoroRunning_ = false;
+    int pomodoroWorkMinutes_ = 25;
+    int pomodoroBreakMinutes_ = 5;
+    int pomodoroSecondsRemaining_ = 0;
+    QLabel* pomodoroCountdownLabel_ = nullptr;
+    QLabel* pomodoroPhaseLabel_ = nullptr;
+    QPushButton* pomodoroStartPauseBtn_ = nullptr;
+    QSpinBox* pomodoroWorkSpin_ = nullptr;
+    QSpinBox* pomodoroBreakSpin_ = nullptr;
     QTimer* nightLightTimer_ = nullptr;
     bool nightLightEnabled_ = false;
     bool nightLightActive_ = false; // true while the auto warm override is currently applied
@@ -83,6 +115,25 @@ private:
     // Options page. See scheduler/sunrise_sunset.h for the actual math.
     double locationLat_ = 40.7128;
     double locationLon_ = -74.0060;
+
+    // --- Loaded-but-not-yet-applied settings state ---
+    // QSettings is read in loadSettings(), called early in the
+    // constructor before the sliders/toggles/window exist to receive the
+    // values directly, so they're stashed here and applied once those
+    // widgets are built (see the tail of the constructor).
+    bool hasSavedSettings_ = false;
+    int savedKelvin_ = 6500;
+    int savedBrightness_ = 100;
+    bool savedNightLightEnabled_ = false;
+    QByteArray savedGeometry_;
+
+    // The "Custom" preset isn't a fixed value like the others - it's a
+    // slot that remembers whatever the user last set manually (dragging
+    // a slider with no preset selected). Tracked separately from
+    // savedKelvin_/savedBrightness_ above, which reflect whatever's
+    // *currently* active (which might be a different, named preset).
+    int customKelvin_ = 5500;
+    int customBrightness_ = 90;
 
     QLabel* statusLabel_ = nullptr;
     QButtonGroup* presetGroup_ = nullptr;
@@ -100,6 +151,11 @@ private:
     bool invert_ = false;    // Editing preset: screen colors inverted
     bool grayscale_ = false; // Reading preset: screen desaturated (Windows only, see color_filter_backend.h)
     bool darkMode_ = false;  // whole-window dark theme, toggled from the Display page header
+    // -1 = manual/custom slider values with no preset selected; matches
+    // presetGroup_ having every button unchecked. Tracked separately from
+    // the button group so loadSettings() can restore this without
+    // synthesizing a fake button click.
+    int currentPresetIndex_ = 0;
 };
 
 } // namespace careueyes::ui

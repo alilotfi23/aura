@@ -9,6 +9,7 @@
 #include "scheduler/sunrise_sunset.h"
 #include "presets.h"
 #include "version.h"
+#include "autostart.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -29,7 +30,9 @@
 #include <QGraphicsDropShadowEffect>
 #include <QTimer>
 #include <QDoubleSpinBox>
+#include <QSpinBox>
 #include <QDateTime>
+#include <QSettings>
 
 namespace careueyes::ui {
 
@@ -81,6 +84,17 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent) {
     setMinimumSize(720, 540);
     setWindowIcon(makeAppIcon());
     setObjectName("mainWindow");
+
+    // Loaded before any widgets exist, since it populates locationLat_/
+    // locationLon_ (read by buildOptionsPage()'s spin boxes) and
+    // darkMode_ (read by the stylesheet property below) directly. Slider
+    // values, preset selection, and toggle states are stashed in
+    // saved*_ members and applied at the tail of this constructor, once
+    // the widgets that hold them actually exist.
+    loadSettings();
+    if (!savedGeometry_.isEmpty()) {
+        restoreGeometry(savedGeometry_);
+    }
 
     gammaBackend_ = createGammaBackend();
     colorFilterBackend_ = createColorFilterBackend();
@@ -281,8 +295,8 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent) {
 
     pages_ = new QStackedWidget(contentArea_);
     pages_->addWidget(buildDisplayPage());
-    pages_->addWidget(buildPlaceholderPage("Timer", "Scheduled on/off timers go here.", icons::clock(QColor(theme::kAccent), 28)));
-    pages_->addWidget(buildPlaceholderPage("Focus", "Pomodoro-style focus sessions go here.", icons::target(QColor(theme::kAccent), 28)));
+    pages_->addWidget(buildTimerPage());
+    pages_->addWidget(buildFocusPage());
     pages_->addWidget(buildOptionsPage());
     pages_->addWidget(buildPlaceholderPage("About", QString("Aura v%1 - built with Qt6.").arg(AURA_VERSION), icons::info(QColor(theme::kAccent), 28)));
     contentLayout->addWidget(pages_);
@@ -296,12 +310,50 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent) {
     nightLightTimer_->setInterval(60 * 1000); // re-check once a minute
     connect(nightLightTimer_, &QTimer::timeout, this, &MainWindow::checkNightLightSchedule);
 
+    eyeBreakTimer_ = new QTimer(this);
+    connect(eyeBreakTimer_, &QTimer::timeout, this, &MainWindow::checkEyeBreakReminder);
+
+    pomodoroTimer_ = new QTimer(this);
+    pomodoroTimer_->setInterval(1000); // one tick per second
+    connect(pomodoroTimer_, &QTimer::timeout, this, &MainWindow::pomodoroTick);
+
     connect(qApp, &QApplication::aboutToQuit, this, [this]() {
+        saveSettings();
         gammaBackend_->resetAll();
         if (colorFilterBackend_) colorFilterBackend_->setGrayscale(false);
     });
 
-    applyPreset(0); // default to "Pause" (normal display)
+    // Apply whatever was loaded by loadSettings() earlier - or, on first
+    // run (no saved settings), fall back to the original default of
+    // "Pause" (normal display), matching the reference screenshot.
+    if (hasSavedSettings_) {
+        if (currentPresetIndex_ >= 0 && presetGroup_ && presetGroup_->button(currentPresetIndex_)) {
+            presetGroup_->button(currentPresetIndex_)->setChecked(true); // visual only - setChecked() doesn't emit idClicked
+            applyPreset(currentPresetIndex_);
+        } else {
+            // Custom/manual values with no preset selected.
+            { QSignalBlocker b1(tempSlider_); tempSlider_->setValue(savedKelvin_); }
+            { QSignalBlocker b2(brightnessSlider_); brightnessSlider_->setValue(savedBrightness_); }
+            updateSliderBadges();
+            if (presetGroup_) {
+                presetGroup_->setExclusive(false);
+                for (auto* btn : presetGroup_->buttons()) btn->setChecked(false);
+                presetGroup_->setExclusive(true);
+            }
+            applyCurrentSettings(); // paused_/invert_/grayscale_ already restored by loadSettings()
+        }
+        if (savedNightLightEnabled_ && nightLightToggle_) {
+            nightLightToggle_->setChecked(true); // triggers the toggled lambda: starts the timer + applies immediately
+        }
+        if (eyeBreakEnabled_ && eyeBreakToggle_) {
+            eyeBreakToggle_->setChecked(true); // triggers the toggled lambda: starts the reminder timer
+        }
+        if (darkMode_ && darkModeToggle_) {
+            darkModeToggle_->setChecked(true); // triggers the toggled lambda: applyTheme(true)
+        }
+    } else {
+        applyPreset(0); // first run: default to "Pause" (normal display)
+    }
 }
 
 MainWindow::~MainWindow() = default;
@@ -521,6 +573,7 @@ QWidget* MainWindow::buildDisplayPage() {
 
     connect(darkModeToggle_, &ToggleSwitch::toggled, this, [this](bool on) {
         applyTheme(on);
+        saveSettings();
     });
 
     // --- Temperature + Brightness cards, side by side ---
@@ -556,7 +609,7 @@ QWidget* MainWindow::buildDisplayPage() {
     tempSlider_->setObjectName("tempSlider");
     tempSlider_->setMinimum(1000);
     tempSlider_->setMaximum(10000);
-    tempSlider_->setValue(6500);
+    tempSlider_->setValue(savedKelvin_);
     tempLayout->addWidget(tempSlider_);
 
     auto* tempLabelsRow = new QHBoxLayout();
@@ -593,7 +646,7 @@ QWidget* MainWindow::buildDisplayPage() {
     brightnessSlider_->setObjectName("brightnessSlider");
     brightnessSlider_->setMinimum(10);
     brightnessSlider_->setMaximum(100);
-    brightnessSlider_->setValue(100);
+    brightnessSlider_->setValue(savedBrightness_);
     brightLayout->addWidget(brightnessSlider_);
 
     auto* brightLabelsRow = new QHBoxLayout();
@@ -613,6 +666,11 @@ QWidget* MainWindow::buildDisplayPage() {
         paused_ = false;
         invert_ = false;
         grayscale_ = false;
+        currentPresetIndex_ = -1;
+        // Remember this as the "Custom" slot's value - it's not a fixed
+        // preset value, it's whatever the user last set manually.
+        customKelvin_ = tempSlider_->value();
+        customBrightness_ = brightnessSlider_->value();
         if (presetGroup_) {
             presetGroup_->setExclusive(false);
             for (auto* btn : presetGroup_->buttons()) btn->setChecked(false);
@@ -623,6 +681,8 @@ QWidget* MainWindow::buildDisplayPage() {
     };
     connect(tempSlider_, &QSlider::valueChanged, this, commonSliderChange);
     connect(brightnessSlider_, &QSlider::valueChanged, this, commonSliderChange);
+    connect(tempSlider_, &QSlider::sliderReleased, this, &MainWindow::saveSettings);
+    connect(brightnessSlider_, &QSlider::sliderReleased, this, &MainWindow::saveSettings);
     connect(resetLink, &QLabel::linkActivated, this, [this](const QString&) {
         { QSignalBlocker b1(tempSlider_); tempSlider_->setValue(6500); }
         { QSignalBlocker b2(brightnessSlider_); brightnessSlider_->setValue(100); }
@@ -630,7 +690,9 @@ QWidget* MainWindow::buildDisplayPage() {
         paused_ = true;
         invert_ = false;
         grayscale_ = false;
+        currentPresetIndex_ = 0;
         resetToNormal();
+        saveSettings();
     });
     connect(restoreBtn, &QPushButton::clicked, resetLink, [resetLink]() {
         emit resetLink->linkActivated(QString());
@@ -670,6 +732,7 @@ QWidget* MainWindow::buildDisplayPage() {
                 applyCurrentSettings(); // hand control back to whatever the sliders/preset show
             }
         }
+        saveSettings();
     });
 
     // --- Light Mode section (preset grid) ---
@@ -822,13 +885,238 @@ QWidget* MainWindow::buildOptionsPage() {
     connect(latSpin, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         locationLat_ = v;
         if (nightLightEnabled_) checkNightLightSchedule();
+        saveSettings();
     });
     connect(lonSpin, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         locationLon_ = v;
         if (nightLightEnabled_) checkNightLightSchedule();
+        saveSettings();
+    });
+
+    // --- Autostart card ---
+    auto* autostartCard = makeCard(page);
+    auto* autostartLayout = new QHBoxLayout(autostartCard);
+    autostartLayout->setContentsMargins(18, 14, 18, 14);
+    autostartLayout->setSpacing(12);
+
+    auto* autostartIcon = new QLabel(autostartCard);
+    autostartIcon->setPixmap(icons::power(QColor(theme::kAccent), 20).pixmap(20, 20));
+    autostartLayout->addWidget(autostartIcon, 0, Qt::AlignTop);
+
+    auto* autostartText = new QVBoxLayout();
+    autostartText->setSpacing(2);
+    auto* autostartTitle = new QLabel("Launch at login", autostartCard);
+    autostartTitle->setObjectName("cardTitle");
+    autostartText->addWidget(autostartTitle);
+
+    const bool autostartSupported = isAutostartSupported();
+    auto* autostartSubtitle = new QLabel(
+        autostartSupported
+            ? "Start Aura automatically when you log in."
+            : "Not available on this platform/build.",
+        autostartCard);
+    autostartSubtitle->setObjectName("cardSubtitle");
+    autostartSubtitle->setWordWrap(true);
+    autostartText->addWidget(autostartSubtitle);
+    autostartLayout->addLayout(autostartText, 1);
+
+    autostartToggle_ = new ToggleSwitch(autostartCard);
+    autostartToggle_->setChecked(autostartSupported && isAutostartEnabled());
+    autostartToggle_->setEnabled(autostartSupported);
+    autostartLayout->addWidget(autostartToggle_, 0, Qt::AlignVCenter);
+    layout->addWidget(autostartCard);
+
+    connect(autostartToggle_, &ToggleSwitch::toggled, this, [this, autostartSubtitle](bool on) {
+        bool ok = setAutostartEnabled(on);
+        if (!ok) {
+            // Reflect reality if the OS call failed (e.g. no write
+            // permission to the registry/autostart directory) rather than
+            // silently showing a toggle state that isn't actually true.
+            const QSignalBlocker blocker(autostartToggle_);
+            autostartToggle_->setChecked(!on);
+            autostartSubtitle->setText("Couldn't update autostart - check app permissions.");
+        }
     });
 
     layout->addStretch(1);
+    return page;
+}
+
+QWidget* MainWindow::buildTimerPage() {
+    auto* page = new QWidget(this);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(28, 24, 28, 24);
+    layout->setSpacing(14);
+
+    auto* headerRow = new QHBoxLayout();
+    auto* iconLbl = new QLabel(page);
+    iconLbl->setPixmap(icons::clock(QColor(theme::kAccent), 28).pixmap(28, 28));
+    headerRow->addWidget(iconLbl);
+    auto* titleLbl = new QLabel("Timer", page);
+    titleLbl->setObjectName("pageTitle");
+    headerRow->addWidget(titleLbl);
+    headerRow->addStretch(1);
+    layout->addLayout(headerRow);
+
+    auto* subtitleLbl = new QLabel("Periodic reminders to rest your eyes.", page);
+    subtitleLbl->setObjectName("pageSubtitle");
+    layout->addWidget(subtitleLbl);
+
+    auto* card = makeCard(page);
+    auto* cardLayout = new QHBoxLayout(card);
+    cardLayout->setContentsMargins(18, 14, 18, 14);
+    cardLayout->setSpacing(12);
+
+    auto* icon = new QLabel(card);
+    icon->setPixmap(icons::clock(QColor(theme::kAccent), 20).pixmap(20, 20));
+    cardLayout->addWidget(icon, 0, Qt::AlignTop);
+
+    auto* textCol = new QVBoxLayout();
+    textCol->setSpacing(2);
+    auto* title = new QLabel("Eye break reminders", card);
+    title->setObjectName("cardTitle");
+    textCol->addWidget(title);
+    auto* subtitle = new QLabel(
+        "The 20-20-20 rule: every so often, look at something 20 feet "
+        "away for 20 seconds.", card);
+    subtitle->setObjectName("cardSubtitle");
+    subtitle->setWordWrap(true);
+    textCol->addWidget(subtitle);
+
+    auto* intervalRow = new QHBoxLayout();
+    auto* intervalLabel = new QLabel("Remind me every", card);
+    intervalLabel->setObjectName("sliderEndLabel");
+    auto* intervalSpin = new QSpinBox(card);
+    intervalSpin->setRange(1, 180);
+    intervalSpin->setValue(eyeBreakIntervalMinutes_);
+    intervalSpin->setSuffix(" min");
+    intervalRow->addWidget(intervalLabel);
+    intervalRow->addWidget(intervalSpin);
+    intervalRow->addStretch(1);
+    textCol->addLayout(intervalRow);
+    cardLayout->addLayout(textCol, 1);
+
+    eyeBreakToggle_ = new ToggleSwitch(card);
+    cardLayout->addWidget(eyeBreakToggle_, 0, Qt::AlignVCenter);
+    layout->addWidget(card);
+
+    connect(eyeBreakToggle_, &ToggleSwitch::toggled, this, [this](bool on) {
+        eyeBreakEnabled_ = on;
+        if (on) {
+            eyeBreakTimer_->start(eyeBreakIntervalMinutes_ * 60 * 1000);
+        } else {
+            eyeBreakTimer_->stop();
+        }
+        saveSettings();
+    });
+    connect(intervalSpin, &QSpinBox::valueChanged, this, [this](int minutes) {
+        eyeBreakIntervalMinutes_ = minutes;
+        if (eyeBreakEnabled_) {
+            eyeBreakTimer_->start(eyeBreakIntervalMinutes_ * 60 * 1000); // restart with the new interval
+        }
+        saveSettings();
+    });
+
+    layout->addStretch(1);
+    return page;
+}
+
+QWidget* MainWindow::buildFocusPage() {
+    auto* page = new QWidget(this);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(28, 24, 28, 24);
+    layout->setSpacing(14);
+
+    auto* headerRow = new QHBoxLayout();
+    auto* iconLbl = new QLabel(page);
+    iconLbl->setPixmap(icons::target(QColor(theme::kAccent), 28).pixmap(28, 28));
+    headerRow->addWidget(iconLbl);
+    auto* titleLbl = new QLabel("Focus", page);
+    titleLbl->setObjectName("pageTitle");
+    headerRow->addWidget(titleLbl);
+    headerRow->addStretch(1);
+    layout->addLayout(headerRow);
+
+    auto* subtitleLbl = new QLabel("Pomodoro-style work/break sessions.", page);
+    subtitleLbl->setObjectName("pageSubtitle");
+    layout->addWidget(subtitleLbl);
+
+    auto* card = makeCard(page);
+    auto* cardLayout = new QVBoxLayout(card);
+    cardLayout->setContentsMargins(24, 24, 24, 24);
+    cardLayout->setSpacing(12);
+    cardLayout->setAlignment(Qt::AlignHCenter);
+
+    pomodoroPhaseLabel_ = new QLabel("Ready to start", card);
+    pomodoroPhaseLabel_->setObjectName("cardTitle");
+    pomodoroPhaseLabel_->setAlignment(Qt::AlignHCenter);
+    cardLayout->addWidget(pomodoroPhaseLabel_);
+
+    pomodoroCountdownLabel_ = new QLabel(card);
+    pomodoroCountdownLabel_->setAlignment(Qt::AlignHCenter);
+    pomodoroCountdownLabel_->setStyleSheet("font-size: 48px; font-weight: 700; color: #7C5CFC;");
+    cardLayout->addWidget(pomodoroCountdownLabel_);
+
+    auto* buttonRow = new QHBoxLayout();
+    buttonRow->setSpacing(10);
+    pomodoroStartPauseBtn_ = new QPushButton("Start", card);
+    pomodoroStartPauseBtn_->setObjectName("restoreBtn");
+    pomodoroStartPauseBtn_->setCursor(Qt::PointingHandCursor);
+    auto* resetBtn = new QPushButton("Reset", card);
+    resetBtn->setObjectName("restoreBtn");
+    resetBtn->setCursor(Qt::PointingHandCursor);
+    buttonRow->addStretch(1);
+    buttonRow->addWidget(pomodoroStartPauseBtn_);
+    buttonRow->addWidget(resetBtn);
+    buttonRow->addStretch(1);
+    cardLayout->addLayout(buttonRow);
+
+    layout->addWidget(card);
+
+    auto* settingsCard = makeCard(page);
+    auto* settingsLayout = new QHBoxLayout(settingsCard);
+    settingsLayout->setContentsMargins(18, 14, 18, 14);
+    settingsLayout->setSpacing(24);
+
+    auto* workCol = new QVBoxLayout();
+    auto* workLabel = new QLabel("Work session", settingsCard);
+    workLabel->setObjectName("sliderEndLabel");
+    pomodoroWorkSpin_ = new QSpinBox(settingsCard);
+    pomodoroWorkSpin_->setRange(1, 180);
+    pomodoroWorkSpin_->setValue(pomodoroWorkMinutes_);
+    pomodoroWorkSpin_->setSuffix(" min");
+    workCol->addWidget(workLabel);
+    workCol->addWidget(pomodoroWorkSpin_);
+    settingsLayout->addLayout(workCol);
+
+    auto* breakCol = new QVBoxLayout();
+    auto* breakLabel = new QLabel("Break", settingsCard);
+    breakLabel->setObjectName("sliderEndLabel");
+    pomodoroBreakSpin_ = new QSpinBox(settingsCard);
+    pomodoroBreakSpin_->setRange(1, 60);
+    pomodoroBreakSpin_->setValue(pomodoroBreakMinutes_);
+    pomodoroBreakSpin_->setSuffix(" min");
+    breakCol->addWidget(breakLabel);
+    breakCol->addWidget(pomodoroBreakSpin_);
+    settingsLayout->addLayout(breakCol);
+    settingsLayout->addStretch(1);
+
+    layout->addWidget(settingsCard);
+    layout->addStretch(1);
+
+    connect(pomodoroStartPauseBtn_, &QPushButton::clicked, this, &MainWindow::togglePomodoroRunning);
+    connect(resetBtn, &QPushButton::clicked, this, &MainWindow::resetPomodoro);
+    connect(pomodoroWorkSpin_, &QSpinBox::valueChanged, this, [this](int minutes) {
+        pomodoroWorkMinutes_ = minutes;
+        if (pomodoroPhase_ == PomodoroPhase::Idle) updatePomodoroDisplay();
+        saveSettings();
+    });
+    connect(pomodoroBreakSpin_, &QSpinBox::valueChanged, this, [this](int minutes) {
+        pomodoroBreakMinutes_ = minutes;
+        saveSettings();
+    });
+
+    updatePomodoroDisplay();
     return page;
 }
 
@@ -915,11 +1203,60 @@ void MainWindow::applyTheme(bool dark) {
     }
     if (nightLightToggle_) nightLightToggle_->setDarkMode(dark);
     if (darkModeToggle_) darkModeToggle_->setDarkMode(dark);
+    if (autostartToggle_) autostartToggle_->setDarkMode(dark);
 }
 
 void MainWindow::updateSliderBadges() {
     if (tempBadge_ && tempSlider_) tempBadge_->setText(QString("%1K").arg(tempSlider_->value()));
     if (brightnessBadge_ && brightnessSlider_) brightnessBadge_->setText(QString("%1%").arg(brightnessSlider_->value()));
+}
+
+void MainWindow::loadSettings() {
+    QSettings settings; // uses QApplication::setOrganizationName/setApplicationName("Aura") from main_gui.cpp
+    // Use presence of one key as the "has this app ever saved before?"
+    // sentinel, rather than a separate bool flag that could itself get
+    // out of sync with the real data.
+    hasSavedSettings_ = settings.contains("display/kelvin");
+    if (!hasSavedSettings_) return; // first run - member initializer defaults already apply
+
+    savedKelvin_ = settings.value("display/kelvin", savedKelvin_).toInt();
+    savedBrightness_ = settings.value("display/brightness", savedBrightness_).toInt();
+    currentPresetIndex_ = settings.value("display/presetIndex", currentPresetIndex_).toInt();
+    paused_ = settings.value("display/paused", paused_).toBool();
+    invert_ = settings.value("display/invert", invert_).toBool();
+    grayscale_ = settings.value("display/grayscale", grayscale_).toBool();
+    savedNightLightEnabled_ = settings.value("nightLight/enabled", false).toBool();
+    locationLat_ = settings.value("nightLight/lat", locationLat_).toDouble();
+    locationLon_ = settings.value("nightLight/lon", locationLon_).toDouble();
+    darkMode_ = settings.value("ui/darkMode", darkMode_).toBool();
+    savedGeometry_ = settings.value("window/geometry").toByteArray();
+    customKelvin_ = settings.value("display/customKelvin", customKelvin_).toInt();
+    customBrightness_ = settings.value("display/customBrightness", customBrightness_).toInt();
+    eyeBreakEnabled_ = settings.value("timer/eyeBreakEnabled", false).toBool();
+    eyeBreakIntervalMinutes_ = settings.value("timer/eyeBreakIntervalMinutes", eyeBreakIntervalMinutes_).toInt();
+    pomodoroWorkMinutes_ = settings.value("focus/workMinutes", pomodoroWorkMinutes_).toInt();
+    pomodoroBreakMinutes_ = settings.value("focus/breakMinutes", pomodoroBreakMinutes_).toInt();
+}
+
+void MainWindow::saveSettings() {
+    QSettings settings;
+    settings.setValue("display/kelvin", tempSlider_ ? tempSlider_->value() : savedKelvin_);
+    settings.setValue("display/brightness", brightnessSlider_ ? brightnessSlider_->value() : savedBrightness_);
+    settings.setValue("display/presetIndex", currentPresetIndex_);
+    settings.setValue("display/paused", paused_);
+    settings.setValue("display/invert", invert_);
+    settings.setValue("display/grayscale", grayscale_);
+    settings.setValue("display/customKelvin", customKelvin_);
+    settings.setValue("display/customBrightness", customBrightness_);
+    settings.setValue("nightLight/enabled", nightLightEnabled_);
+    settings.setValue("nightLight/lat", locationLat_);
+    settings.setValue("nightLight/lon", locationLon_);
+    settings.setValue("ui/darkMode", darkMode_);
+    settings.setValue("window/geometry", saveGeometry());
+    settings.setValue("timer/eyeBreakEnabled", eyeBreakEnabled_);
+    settings.setValue("timer/eyeBreakIntervalMinutes", eyeBreakIntervalMinutes_);
+    settings.setValue("focus/workMinutes", pomodoroWorkMinutes_);
+    settings.setValue("focus/breakMinutes", pomodoroBreakMinutes_);
 }
 
 void MainWindow::applyCurrentSettings() {
@@ -979,26 +1316,126 @@ void MainWindow::checkNightLightSchedule() {
     }
 }
 
+void MainWindow::checkEyeBreakReminder() {
+    if (!eyeBreakEnabled_) return;
+    if (trayIcon_ && QSystemTrayIcon::isSystemTrayAvailable()) {
+        trayIcon_->showMessage(
+            "Time for an eye break",
+            "Look at something 20 feet away for 20 seconds.",
+            QSystemTrayIcon::Information,
+            8000);
+    }
+}
+
+void MainWindow::updatePomodoroDisplay() {
+    if (!pomodoroCountdownLabel_) return;
+
+    int secondsToShow = pomodoroSecondsRemaining_;
+    if (pomodoroPhase_ == PomodoroPhase::Idle) {
+        secondsToShow = pomodoroWorkMinutes_ * 60;
+    }
+    int minutes = secondsToShow / 60;
+    int seconds = secondsToShow % 60;
+    pomodoroCountdownLabel_->setText(QString("%1:%2")
+        .arg(minutes, 2, 10, QChar('0'))
+        .arg(seconds, 2, 10, QChar('0')));
+
+    if (pomodoroPhaseLabel_) {
+        switch (pomodoroPhase_) {
+            case PomodoroPhase::Idle:
+                pomodoroPhaseLabel_->setText("Ready to start");
+                break;
+            case PomodoroPhase::Work:
+                pomodoroPhaseLabel_->setText(pomodoroRunning_ ? "Focus time" : "Focus time (paused)");
+                break;
+            case PomodoroPhase::Break:
+                pomodoroPhaseLabel_->setText(pomodoroRunning_ ? "Break time" : "Break time (paused)");
+                break;
+        }
+    }
+
+    if (pomodoroStartPauseBtn_) {
+        pomodoroStartPauseBtn_->setText(pomodoroRunning_ ? "Pause" : "Start");
+    }
+}
+
+void MainWindow::togglePomodoroRunning() {
+    if (pomodoroPhase_ == PomodoroPhase::Idle) {
+        pomodoroPhase_ = PomodoroPhase::Work;
+        pomodoroSecondsRemaining_ = pomodoroWorkMinutes_ * 60;
+    }
+    pomodoroRunning_ = !pomodoroRunning_;
+    if (pomodoroRunning_) {
+        pomodoroTimer_->start();
+    } else {
+        pomodoroTimer_->stop();
+    }
+    updatePomodoroDisplay();
+}
+
+void MainWindow::resetPomodoro() {
+    pomodoroTimer_->stop();
+    pomodoroRunning_ = false;
+    pomodoroPhase_ = PomodoroPhase::Idle;
+    pomodoroSecondsRemaining_ = pomodoroWorkMinutes_ * 60;
+    updatePomodoroDisplay();
+}
+
+void MainWindow::pomodoroTick() {
+    if (!pomodoroRunning_) return;
+
+    --pomodoroSecondsRemaining_;
+    if (pomodoroSecondsRemaining_ <= 0) {
+        // Phase transition: Work -> Break -> Work -> ...
+        if (pomodoroPhase_ == PomodoroPhase::Work) {
+            pomodoroPhase_ = PomodoroPhase::Break;
+            pomodoroSecondsRemaining_ = pomodoroBreakMinutes_ * 60;
+            if (trayIcon_ && QSystemTrayIcon::isSystemTrayAvailable()) {
+                trayIcon_->showMessage("Focus session done", "Time for a break.",
+                                       QSystemTrayIcon::Information, 8000);
+            }
+        } else {
+            pomodoroPhase_ = PomodoroPhase::Work;
+            pomodoroSecondsRemaining_ = pomodoroWorkMinutes_ * 60;
+            if (trayIcon_ && QSystemTrayIcon::isSystemTrayAvailable()) {
+                trayIcon_->showMessage("Break's over", "Back to focus time.",
+                                       QSystemTrayIcon::Information, 8000);
+            }
+        }
+    }
+    updatePomodoroDisplay();
+}
+
 void MainWindow::applyPreset(int index) {
     const auto& presets = builtinPresets();
     if (index < 0 || static_cast<size_t>(index) >= presets.size()) return;
     const Preset& preset = presets[index];
+    currentPresetIndex_ = index;
 
     if (preset.isPause) {
         paused_ = true;
         invert_ = false;
         grayscale_ = false;
         resetToNormal();
+        saveSettings();
         return;
     }
 
     paused_ = false;
     invert_ = preset.invert;
     grayscale_ = preset.grayscale;
-    { QSignalBlocker b1(tempSlider_); tempSlider_->setValue(preset.kelvin); }
-    { QSignalBlocker b2(brightnessSlider_); brightnessSlider_->setValue(preset.brightnessPct); }
+    // "Custom" isn't a fixed value like the other presets - it's a slot
+    // that remembers whatever the user last set manually (see
+    // commonSliderChange, which keeps customKelvin_/customBrightness_
+    // up to date on every manual drag).
+    const bool isCustom = (preset.name == "Custom");
+    const int kelvin = isCustom ? customKelvin_ : preset.kelvin;
+    const int brightnessPct = isCustom ? customBrightness_ : preset.brightnessPct;
+    { QSignalBlocker b1(tempSlider_); tempSlider_->setValue(kelvin); }
+    { QSignalBlocker b2(brightnessSlider_); brightnessSlider_->setValue(brightnessPct); }
     updateSliderBadges();
     applyCurrentSettings();
+    saveSettings();
 }
 
 void MainWindow::resetToNormal() {

@@ -17,6 +17,15 @@
 //     luminance). This needs a separate color-filter mechanism - see
 //     gamma/color_filter_backend.h.
 //
+// "Custom" is also special: unlike the other seven, it is NOT a fixed
+// value. Its kelvin/brightnessPct fields below are only the fallback used
+// on the very first run (before the user has ever manually adjusted a
+// slider). At runtime, MainWindow overrides it with whatever the user
+// last set manually - see main_window.cpp's applyPreset() (the isCustom
+// branch) and commonSliderChange (which keeps that remembered value up to
+// date on every manual drag). It's also persisted via QSettings, so it
+// survives restarts - see loadSettings()/saveSettings().
+//
 #include <string>
 #include <vector>
 

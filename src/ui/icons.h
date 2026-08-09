@@ -35,6 +35,7 @@ QIcon sliders(const QColor& color, int size = 20);
 QIcon shieldCheck(const QColor& color, int size = 20);
 QIcon lightbulb(const QColor& color, int size = 20);
 QIcon closeX(const QColor& color, int size = 20);
+QIcon power(const QColor& color, int size = 20);
 QIcon sparkle(const QColor& color, int size = 20);
 
 } // namespace careueyes::ui::icons

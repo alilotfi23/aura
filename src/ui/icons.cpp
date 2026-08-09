@@ -300,6 +300,16 @@ QIcon closeX(const QColor& color, int size) {
     });
 }
 
+QIcon power(const QColor& color, int size) {
+    return makeIcon(color, size, [](QPainter& p, const QColor&) {
+        // Standard "power" glyph: a partial circle (gap at the top) with
+        // a vertical line through the gap.
+        QRectF rect(5, 5, 14, 14);
+        p.drawArc(rect, 55 * 16, 250 * 16);
+        p.drawLine(QPointF(12, 3), QPointF(12, 11));
+    });
+}
+
 QIcon sparkle(const QColor& color, int size) {
     return makeIcon(color, size, [](QPainter& p, const QColor& c) {
         p.setPen(Qt::NoPen);

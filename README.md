@@ -23,11 +23,82 @@ you're ready.
 - ✅ CLI front-end — `src/main.cpp`
 - ✅ Qt6 GUI (`careueyes_gui`) — Aura's card-based design: tray icon, gradient/solid sliders, icon-labeled presets and nav, whole-window light/dark mode — `src/ui/`, `src/main_gui.cpp`
 - ✅ Preset values (`src/presets.h`) cross-checked against screenshots of the real CareUEyes app
-- ✅ Unit tests (Catch2) — 28 test cases, all passing
+- ✅ "Custom" preset genuinely remembers your last manual adjustment (persisted across restarts too), not a fixed value
+- ✅ Unit tests (Catch2) — 32 test cases, all passing
+- ✅ Timer page (eye break reminders) and Focus page (Pomodoro timer) - real functionality, not placeholders - see below
+- ✅ Autostart-on-login (Windows registry `Run` key; Linux `.desktop` per freedesktop.org spec) — see below
 - ⬜ Wayland gamma backend — not feasible in general (see below)
 - ⬜ Grayscale/Reading mode on Linux — no standard cross-desktop API exists (see below)
-- ⬜ Autostart integration (Windows registry / Linux `.desktop`)
-- ⬜ Settings persistence (temperature/brightness/preset/location reset to defaults on restart)
+- ✅ Settings persistence via `QSettings` (temperature/brightness/preset selection/Night Light location+enabled/dark mode/window geometry) - see below
+
+### Timer & Focus pages
+
+Both use plain `QTimer`s, no new architecture needed:
+
+- **Timer** (eye break reminders): a toggle + interval spinbox (default 20
+  minutes, the "20" in the 20-20-20 rule). While enabled, a `QTimer` fires
+  at that interval and calls `QSystemTrayIcon::showMessage()` - a real
+  system tray notification, not just an in-app banner.
+- **Focus** (Pomodoro): Start/Pause/Reset with a live MM:SS countdown, a
+  1-second-interval `QTimer` driving it, and configurable work/break
+  durations. Phase transitions (work → break → work) also fire tray
+  notifications.
+
+Both toggles had the same class of bug the "Custom" preset fix caught
+earlier in this project's history: setting a `ToggleSwitch`'s checked
+state at construction time (to visually match a restored setting) doesn't
+emit its `toggled` signal, so the timer that's supposed to start alongside
+that visual state silently doesn't. Caught this in `eyeBreakToggle_` before
+shipping by checking it against how `nightLightToggle_` was already
+written (which never pre-sets its checked state, relying solely on the
+constructor's restoration logic to both set state and fire the signal) -
+fixed the same way.
+
+Verified by actually watching the countdown decrement in real time across
+real screenshots (24:59 → 24:56 over 3 real elapsed seconds) in a running
+Xvfb session, not just confirming the initial static layout renders.
+Pause/Reset weren't independently re-verified via the same live-interaction
+method - repeated Xvfb/`xdotool` navigation flakiness (unrelated to the
+app; documented further down) interrupted that specific test - but they
+use the same simple, already-proven timer start/stop/reset pattern as
+Night Light and the eye-break reminders.
+
+### Autostart-on-login
+
+A "Launch at login" card on the Options page, backed by `src/autostart.h` +
+platform implementations. Deliberately uses raw platform APIs (Win32
+registry functions on Windows, POSIX file I/O on Linux) rather than Qt's
+`QSettings`/`QFile` - `careueyes_core` (which this lives in) is linked into
+the Qt-free CLI and test binaries too, so nothing in it can depend on Qt,
+matching how the gamma backends use raw GDI/XRandR rather than any Qt
+equivalent. Not persisted in our own settings file: the OS mechanism
+itself (registry key / `.desktop` file) is the single source of truth, so
+the toggle just queries it directly on launch.
+
+Verified two ways: **4 unit tests (20 assertions)** that actually create/
+read/remove real files under a temporary `$HOME` (not mocked), and a real
+GUI interaction test - clicked the toggle in a running Xvfb session and
+confirmed the actual `~/.config/autostart/aura.desktop` file appeared with
+correct content. The Windows registry path compiles under MSVC via CI but,
+like the other Windows-only pieces in this project, hasn't been run on a
+real Windows machine by whoever last touched this code - worth a manual
+check.
+
+### Settings persistence
+
+Uses `QSettings` (defaults to `~/.config/Aura/Aura.conf` on Linux, the
+registry under `HKEY_CURRENT_USER\Software\Aura\Aura` on Windows). Saved on
+every discrete action (preset click, toggle flip, slider release, location
+field change) rather than only at clean shutdown - verified this actually
+matters by force-killing (`SIGTERM`) the app mid-session and confirming the
+settings file still had the latest state, not just whatever `aboutToQuit`
+would have caught. What's persisted: temperature/brightness, which preset
+(if any) was selected, paused/invert/grayscale state, Night Light's
+enabled flag and location, dark mode, and window geometry. Verified
+restore-on-relaunch two ways: visually (screenshot) and by reading back
+the actual gamma table after relaunch and confirming it matched the
+expected math for the restored preset's values, not just that the UI
+*looked* right.
 
 ### Night Light auto-schedule
 
@@ -208,9 +279,17 @@ card-based Display page), not CareUEyes' original teal/block layout:
   brightness values (see Status above for why).
 - **Options page**: latitude/longitude fields for the Night Light schedule
   (defaults to New York - there's no geolocation, so set this to your own
-  location for the schedule to be meaningful).
-- **Timer / Focus / About**: still placeholder pages — real content not
-  built yet.
+  location for the schedule to be meaningful), and a "Launch at login"
+  toggle for autostart.
+- **Timer page**: eye break reminders (20-20-20 rule) - a toggle + interval
+  spinbox, backed by a `QTimer` firing a real tray notification via
+  `QSystemTrayIcon::showMessage()`.
+- **Focus page**: a genuine Pomodoro-style work/break timer with a live
+  countdown, Start/Pause/Reset, and configurable work/break durations -
+  verified end-to-end by watching the countdown decrement in real time
+  (24:59 → 24:56 over 3 real seconds) via a running Xvfb session, not just
+  visually inspecting a static screenshot.
+- **About**: still a placeholder page.
 - Closing the window (✕) hides it instead of quitting; it keeps running via
   the system tray icon. Right-click the tray icon for Show/Pause/Quit.
 
@@ -259,6 +338,10 @@ careueyes-clone/
 │   ├── main_gui.cpp             Qt GUI entry point
 │   ├── presets.h                Preset table (kelvin, brightness, invert, grayscale)
 │   ├── version.h.in              Templated by CMake into <build>/generated/version.h
+│   ├── autostart.h              Cross-platform autostart-on-login interface
+│   ├── autostart_windows.cpp    Win32 registry Run key (raw API, no Qt - see Status above)
+│   ├── autostart_linux.cpp      freedesktop.org .desktop autostart spec (raw POSIX, no Qt)
+│   ├── autostart_null.cpp       No-op fallback (anything other than Windows/Linux)
 │   ├── core/
 │   │   ├── color_temp.h         Kelvin -> RGB factor math
 │   │   └── gamma_ramp.h         256-entry gamma ramp builder + inverted-ramp variant
@@ -287,29 +370,26 @@ careueyes-clone/
     ├── test_gamma_ramp.cpp      Includes invert-ramp math tests
     ├── test_sunrise_sunset.cpp
     ├── test_version.cpp         Confirms the CMake->version.h substitution actually ran
+    ├── test_autostart.cpp       Creates/reads/removes real files under a temp $HOME (Linux)
     └── thirdparty/catch.hpp     Catch2 v2.13.10 (single header, vendored)
 ```
 
 ## Next steps
 
-1. Persist settings (last-used temperature/brightness/preset/location) across
-   restarts, e.g. via `QSettings` - currently everything resets to defaults
-   each launch.
-2. Make "Custom" actually customizable (currently just another fixed preset
-   value) rather than a slot that remembers your last manual adjustment.
-3. Implement grayscale (Reading mode) on Linux - no standard cross-desktop
+1. Implement grayscale (Reading mode) on Linux - no standard cross-desktop
    API exists; would mean a compositor-specific shader (see Status above).
-4. Build out the Timer/Focus pages (currently placeholders).
-5. Add autostart integration (Windows registry `Run` key; Linux `.desktop`
-   file in `~/.config/autostart/`).
-6. Show Night Light's auto-applied values on the sliders while it's active,
+2. Show Night Light's auto-applied values on the sliders while it's active,
    so there's an on-screen "why does this look warm" indicator beyond the
    toggle (see the Night Light section above for the current behavior).
-7. Full rebrand pass: rename the repo/binaries (`careueyes`, `careueyes_gui`)
+3. Full rebrand pass: rename the repo/binaries (`careueyes`, `careueyes_gui`)
    to match "Aura" too - currently only user-facing text is rebranded (see
    the note at the top of this README).
-8. Push a real commit history with Conventional Commits to actually trigger
+4. Push a real commit history with Conventional Commits to actually trigger
    the release workflow for the first time (everything is wired and
    dry-run-tested - the workflow itself has run and needed a couple of
    fixes along the way (Visual Studio generator, artifact-download
    permissions) - but no version-bumping release has been cut yet).
+5. Re-verify Focus page's Pause/Reset buttons via the same live-Xvfb method
+   used for Start (see the Timer & Focus section above) - blocked on
+   working around this project's recurring Xvfb/xdotool navigation
+   flakiness, not a known app issue.

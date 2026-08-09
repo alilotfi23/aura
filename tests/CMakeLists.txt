@@ -4,6 +4,7 @@ add_executable(careueyes_tests
     test_gamma_ramp.cpp
     test_sunrise_sunset.cpp
     test_version.cpp
+    test_autostart.cpp
 )
 
 target_include_directories(careueyes_tests PRIVATE
