@@ -1,15 +1,15 @@
-# Aura (formerly careueyes-clone)
+# Aura
 
 A cross-platform (Windows + Linux) eye-care / color-temperature utility.
 The engine (gamma ramps, sunrise/sunset scheduler, presets) was originally
-architected as a CareUEyes clone; the GUI now has its own identity - "Aura",
-a modern-minimal, purple/violet theme distinct from CareUEyes' teal design.
-See `src/ui/theme.h` for the palette and `src/ui/main_window.cpp` for the
-layout. The repo/binary names (`careueyes`, `careueyes_gui`) are unchanged
-for now to avoid a bigger restructure - only user-facing branding (window
-title, tray tooltip, app icon, `--help` text) says "Aura". Rename the repo/
-binaries too if you want full consistency; happy to do that pass whenever
-you're ready.
+architected as a CareUEyes clone; the GUI has its own identity now -
+"Aura", a modern-minimal, purple/violet theme distinct from CareUEyes'
+teal design. See `src/ui/theme.h` for the palette and
+`src/ui/main_window.cpp` for the layout. Binary names (`aura`, `aura_gui`,
+`aura_core`, `aura_tests`) match the brand throughout. The internal C++
+namespace (`namespace careueyes { ... }`) is deliberately left as-is - an
+internal implementation detail with no user-facing visibility, not worth
+the risk of a 30+ file rename for zero external benefit.
 
 ## Status
 
@@ -21,7 +21,7 @@ you're ready.
 - ✅ Null fallback backend for platforms without a native API — `src/gamma/gamma_null.cpp`
 - ✅ Grayscale color filter for Reading mode (Windows, via the Magnification API) — `src/gamma/color_filter_windows.cpp` (**confirmed working on real Windows hardware**)
 - ✅ CLI front-end — `src/main.cpp`
-- ✅ Qt6 GUI (`careueyes_gui`) — Aura's card-based design: tray icon, gradient/solid sliders, icon-labeled presets and nav, whole-window light/dark mode — `src/ui/`, `src/main_gui.cpp`
+- ✅ Qt6 GUI (`aura_gui`) — Aura's card-based design: tray icon, gradient/solid sliders, icon-labeled presets and nav, whole-window light/dark mode — `src/ui/`, `src/main_gui.cpp`
 - ✅ Preset values (`src/presets.h`) cross-checked against screenshots of the real CareUEyes app
 - ✅ "Custom" preset genuinely remembers your last manual adjustment (persisted across restarts too), not a fixed value
 - ✅ Unit tests (Catch2) — 32 test cases, all passing
@@ -56,19 +56,25 @@ fixed the same way.
 
 Verified by actually watching the countdown decrement in real time across
 real screenshots (24:59 → 24:56 over 3 real elapsed seconds) in a running
-Xvfb session, not just confirming the initial static layout renders.
-Pause/Reset weren't independently re-verified via the same live-interaction
-method - repeated Xvfb/`xdotool` navigation flakiness (unrelated to the
-app; documented further down) interrupted that specific test - but they
-use the same simple, already-proven timer start/stop/reset pattern as
-Night Light and the eye-break reminders.
+Xvfb session, not just confirming the initial static layout renders. Pause
+is verified the same way: paused at 24:43, confirmed it was still exactly
+24:43 three real seconds later (proving the countdown genuinely froze
+rather than just hiding a still-running timer, and the phase label
+correctly read "Focus time (paused)"). Reset from a *running* state (not
+just idle) correctly returned to "Ready to start" / 25:00. Resuming after
+a pause (does it continue from where it stopped, or restart?) wasn't
+independently confirmed - that specific screenshot attempt hit the
+Xvfb/`xdotool` navigation flakiness documented further down - but the
+code path is a simple `if (running) start() else stop()` with no reset of
+`pomodoroSecondsRemaining_`, so restarting isn't possible without a
+separate code path actually doing that, which doesn't exist.
 
 ### Autostart-on-login
 
 A "Launch at login" card on the Options page, backed by `src/autostart.h` +
 platform implementations. Deliberately uses raw platform APIs (Win32
 registry functions on Windows, POSIX file I/O on Linux) rather than Qt's
-`QSettings`/`QFile` - `careueyes_core` (which this lives in) is linked into
+`QSettings`/`QFile` - `aura_core` (which this lives in) is linked into
 the Qt-free CLI and test binaries too, so nothing in it can depend on Qt,
 matching how the gamma backends use raw GDI/XRandR rather than any Qt
 equivalent. Not persisted in our own settings file: the OS mechanism
@@ -79,10 +85,8 @@ Verified two ways: **4 unit tests (20 assertions)** that actually create/
 read/remove real files under a temporary `$HOME` (not mocked), and a real
 GUI interaction test - clicked the toggle in a running Xvfb session and
 confirmed the actual `~/.config/autostart/aura.desktop` file appeared with
-correct content. The Windows registry path compiles under MSVC via CI but,
-like the other Windows-only pieces in this project, hasn't been run on a
-real Windows machine by whoever last touched this code - worth a manual
-check.
+correct content. The Windows registry path has also been confirmed working
+on real Windows hardware.
 
 ### Settings persistence
 
@@ -147,7 +151,7 @@ There are two separate workflows, on purpose - CI validates every push/PR,
 release automation only runs after CI passes on `main` and is driven by
 commit messages, not manual version bumps:
 
-- **`.github/workflows/ci.yml`** ("CI") - builds `careueyes_gui.exe` on
+- **`.github/workflows/ci.yml`** ("CI") - builds `aura_gui.exe` on
   GitHub's Windows runner (MSVC preinstalled) and runs the test suite, on
   every push and PR. [jurplel/install-qt-action](https://github.com/jurplel/install-qt-action)
   fetches a matching prebuilt Qt automatically - no local Qt/Visual Studio
@@ -162,8 +166,8 @@ commit messages, not manual version bumps:
 2. Go to the **Actions** tab. CI runs automatically; once it succeeds on
    `main`, Release runs automatically right after.
 3. **Without a release** (any push/PR): open the completed CI run and
-   download the **`careueyes_gui-windows`** artifact - a zip with
-   `careueyes_gui.exe`, `careueyes.exe`, and the Qt DLLs it needs.
+   download the **`aura-windows`** artifact - a zip with
+   `aura_gui.exe`, `aura.exe`, and the Qt DLLs it needs.
 4. **With a release** (a `main` push that CI passed): check the
    **Releases** page on the repo sidebar instead - each release has
    `aura-windows-x64.zip` attached, plus auto-generated release notes.
@@ -225,11 +229,11 @@ To also build the Qt GUI on Linux:
 sudo apt install qt6-base-dev
 cmake -S . -B build   # picks up Qt6 automatically if found
 cmake --build build -j
-./build/careueyes_gui
+./build/aura_gui
 ```
 
 If Qt6 isn't found, CMake prints a warning and simply skips the
-`careueyes_gui` target — the CLI and tests still build fine.
+`aura_gui` target — the CLI and tests still build fine.
 
 ### Windows (MSVC or MinGW)
 
@@ -244,16 +248,16 @@ The Windows gamma backend links `gdi32` and `user32` automatically.
 ## Usage (CLI)
 
 ```
-careueyes --temp 3400 --brightness 80      # set 3400K, 80% brightness, all monitors
-careueyes --reset                          # restore normal display
-careueyes --list-monitors                  # show detected monitor IDs
-careueyes --sun-times --lat 40.71 --lon -74.01   # today's sunrise/sunset (UTC)
-careueyes --version                        # print the current version (see CMakeLists.txt/version.h.in)
+aura --temp 3400 --brightness 80      # set 3400K, 80% brightness, all monitors
+aura --reset                          # restore normal display
+aura --list-monitors                  # show detected monitor IDs
+aura --sun-times --lat 40.71 --lon -74.01   # today's sunrise/sunset (UTC)
+aura --version                        # print the current version (see CMakeLists.txt/version.h.in)
 ```
 
 ## Usage (GUI)
 
-Run `careueyes_gui`. It opens a frameless window with Aura's own card-based
+Run `aura_gui`. It opens a frameless window with Aura's own card-based
 design (see the mockup this was built against - a purple/violet theme with
 a white icon-labeled sidebar, an "Aura is active" status card, and a
 card-based Display page), not CareUEyes' original teal/block layout:
@@ -322,7 +326,7 @@ desktop environments you want to support first.
 ## Project layout
 
 ```
-careueyes-clone/
+aura/
 ├── CMakeLists.txt
 ├── package.json                 semantic-release tooling only (no runtime JS)
 ├── package-lock.json
@@ -360,7 +364,7 @@ careueyes-clone/
 │       ├── icons.h/.cpp         Hand-drawn line icon set (QPainter, ~18 icons)
 │       ├── sidebar_illustration.h/.cpp  Mountain/moon scene at the bottom of the sidebar
 │       ├── main_window.h/.cpp   Top-level frameless window: title bar, sidebar, card-based Display page
-│       ├── bubble_slider.h/.cpp Floating-value-bubble QSlider (not currently used by main_window - kept for reuse, e.g. Timer page)
+│       ├── bubble_slider.h/.cpp Floating-value-bubble QSlider (not currently used anywhere - kept for potential future reuse)
 │       ├── toggle_switch.h/.cpp Self-drawn pill toggle switch
 │       └── app_icon.h/.cpp      Generated app icon/logo (QPainter) - violet sparkle mark
 └── tests/
@@ -381,15 +385,13 @@ careueyes-clone/
 2. Show Night Light's auto-applied values on the sliders while it's active,
    so there's an on-screen "why does this look warm" indicator beyond the
    toggle (see the Night Light section above for the current behavior).
-3. Full rebrand pass: rename the repo/binaries (`careueyes`, `careueyes_gui`)
-   to match "Aura" too - currently only user-facing text is rebranded (see
-   the note at the top of this README).
-4. Push a real commit history with Conventional Commits to actually trigger
-   the release workflow for the first time (everything is wired and
-   dry-run-tested - the workflow itself has run and needed a couple of
-   fixes along the way (Visual Studio generator, artifact-download
-   permissions) - but no version-bumping release has been cut yet).
-5. Re-verify Focus page's Pause/Reset buttons via the same live-Xvfb method
-   used for Start (see the Timer & Focus section above) - blocked on
-   working around this project's recurring Xvfb/xdotool navigation
-   flakiness, not a known app issue.
+3. Confirm Focus page's resume-after-pause behavior via the same live-Xvfb
+   method used for Start/Pause/Reset (see the Timer & Focus section above) -
+   the code path is simple and shouldn't restart instead of resuming, but
+   this specific case wasn't independently screenshotted due to the
+   Xvfb/xdotool navigation flakiness documented above.
+4. First real version-bumping release: the CI → Release workflow chain has
+   been confirmed working end-to-end (including the Visual Studio
+   generator and artifact-download permission fixes along the way) - keep
+   using Conventional Commits (`feat:`, `fix:`, etc.) on `main` for future
+   releases to version automatically.

@@ -5,9 +5,9 @@
 // the core/ and gamma/ modules are already UI-agnostic.
 //
 // Usage:
-//   careueyes --temp 3400 --brightness 80
-//   careueyes --reset
-//   careueyes --sun-times --lat 40.71 --lon -74.01
+//   aura --temp 3400 --brightness 80
+//   aura --reset
+//   aura --sun-times --lat 40.71 --lon -74.01
 //
 #include <iostream>
 #include <string>

@@ -5,7 +5,7 @@
 // XRandR CRTCs, but NOT under native Wayland compositors (see README).
 //
 // Only compiled when building on Linux with X11 support (see CMakeLists.txt).
-#if defined(__linux__) && defined(CAREUEYES_USE_X11)
+#if defined(__linux__) && defined(AURA_USE_X11)
 
 #include "gamma_backend.h"
 #include <X11/Xlib.h>
@@ -89,4 +89,4 @@ std::unique_ptr<IGammaBackend> createGammaBackend() {
 
 } // namespace careueyes
 
-#endif // __linux__ && CAREUEYES_USE_X11
+#endif // __linux__ && AURA_USE_X11

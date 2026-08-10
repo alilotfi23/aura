@@ -40,10 +40,10 @@ jobs:
       - name: Configure (CMake)
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
-      # Build everything (not just careueyes_gui/careueyes) so
-      # careueyes_tests also gets built - restricting --target to only the
-      # two app executables left the test binary missing and made the
-      # ctest step below fail with "Not Run".
+      # Build everything (not just aura_gui/aura) so aura_tests also gets
+      # built - restricting --target to only the two app executables left
+      # the test binary missing and made the ctest step below fail with
+      # "Not Run".
       - name: Build (Release)
         run: cmake --build build
 
@@ -54,18 +54,18 @@ jobs:
       # platforms\qwindows.dll plugin, etc.) into the same folder as the
       # exe, so the zipped artifact runs standalone on a machine without
       # Qt installed. Note: with the Ninja generator (single-config, no
-      # Release\ subfolder), the exe lands directly at build\careueyes_gui.exe.
+      # Release\ subfolder), the exe lands directly at build\aura_gui.exe.
       - name: Deploy Qt dependencies
         run: |
-          windeployqt.exe build\careueyes_gui.exe
+          windeployqt.exe build\aura_gui.exe
 
       - name: Upload GUI build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: careueyes_gui-windows
+          name: aura-windows
           path: |
-            build\careueyes_gui.exe
-            build\careueyes.exe
+            build\aura_gui.exe
+            build\aura.exe
             build\*.dll
             build\platforms\
             build\styles\

@@ -18,12 +18,12 @@ fi
 NEW_VERSION="$1"
 CMAKE_FILE="$(dirname "$0")/../CMakeLists.txt"
 
-if ! grep -qE 'project\(careueyes_clone VERSION [0-9]+\.[0-9]+\.[0-9]+ LANGUAGES CXX\)' "$CMAKE_FILE"; then
+if ! grep -qE 'project\(aura VERSION [0-9]+\.[0-9]+\.[0-9]+ LANGUAGES CXX\)' "$CMAKE_FILE"; then
     echo "Error: could not find the expected project(...) line in $CMAKE_FILE" >&2
     echo "(the sed pattern below may need updating if CMakeLists.txt's project() line changed)" >&2
     exit 1
 fi
 
-sed -i -E "s/project\(careueyes_clone VERSION [0-9]+\.[0-9]+\.[0-9]+ LANGUAGES CXX\)/project(careueyes_clone VERSION ${NEW_VERSION} LANGUAGES CXX)/" "$CMAKE_FILE"
+sed -i -E "s/project\(aura VERSION [0-9]+\.[0-9]+\.[0-9]+ LANGUAGES CXX\)/project(aura VERSION ${NEW_VERSION} LANGUAGES CXX)/" "$CMAKE_FILE"
 
 echo "Bumped CMakeLists.txt to version ${NEW_VERSION}"

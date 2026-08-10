@@ -6,8 +6,8 @@
 // Keeps the app usable (schedule logic, previews, etc. still work) even
 // when actually changing the screen isn't possible.
 //
-// Compiled only when neither _WIN32 nor (linux && CAREUEYES_USE_X11) apply.
-#if !defined(_WIN32) && !(defined(__linux__) && defined(CAREUEYES_USE_X11))
+// Compiled only when neither _WIN32 nor (linux && AURA_USE_X11) apply.
+#if !defined(_WIN32) && !(defined(__linux__) && defined(AURA_USE_X11))
 
 #include "gamma_backend.h"
 #include <iostream>

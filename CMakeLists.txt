@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.16)
 # automatically via semantic-release + @semantic-release/exec - see
 # .releaserc.json. Don't hand-edit the number outside of a release;
 # semantic-release derives it from Conventional Commits history.
-project(careueyes_clone VERSION 0.1.0 LANGUAGES CXX)
+project(aura VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -40,7 +40,7 @@ elseif(UNIX AND NOT APPLE)
 endif()
 
 # --- Core library (platform-agnostic logic + gamma backends) ----------------
-add_library(careueyes_core STATIC
+add_library(aura_core STATIC
     src/core/color_temp.h
     src/core/gamma_ramp.h
     src/scheduler/sunrise_sunset.h
@@ -53,22 +53,22 @@ add_library(careueyes_core STATIC
     ${GAMMA_SOURCES}
     ${COLOR_FILTER_SOURCES}
 )
-target_include_directories(careueyes_core PUBLIC src ${CMAKE_BINARY_DIR}/generated)
-set_target_properties(careueyes_core PROPERTIES LINKER_LANGUAGE CXX)
+target_include_directories(aura_core PUBLIC src ${CMAKE_BINARY_DIR}/generated)
+set_target_properties(aura_core PROPERTIES LINKER_LANGUAGE CXX)
 
 if(HAVE_X11_BACKEND)
-    target_compile_definitions(careueyes_core PRIVATE CAREUEYES_USE_X11)
-    target_include_directories(careueyes_core PRIVATE ${X11_INCLUDE_DIR})
-    target_link_libraries(careueyes_core PUBLIC ${X11_LIBRARIES} ${XRANDR_LIB})
+    target_compile_definitions(aura_core PRIVATE AURA_USE_X11)
+    target_include_directories(aura_core PRIVATE ${X11_INCLUDE_DIR})
+    target_link_libraries(aura_core PUBLIC ${X11_LIBRARIES} ${XRANDR_LIB})
 endif()
 
 if(WIN32)
-    target_link_libraries(careueyes_core PUBLIC gdi32 user32 Magnification)
+    target_link_libraries(aura_core PUBLIC gdi32 user32 Magnification)
 endif()
 
 # --- CLI executable ----------------------------------------------------------
-add_executable(careueyes src/main.cpp)
-target_link_libraries(careueyes PRIVATE careueyes_core)
+add_executable(aura src/main.cpp)
+target_link_libraries(aura PRIVATE aura_core)
 
 # --- Qt GUI executable (optional; built only if Qt6 Widgets is found) -------
 option(BUILD_GUI "Build the Qt GUI (requires Qt6 Widgets)" ON)
@@ -78,7 +78,7 @@ if(BUILD_GUI)
     if(Qt6_FOUND)
         set(CMAKE_AUTOMOC ON)
 
-        add_executable(careueyes_gui
+        add_executable(aura_gui
             src/main_gui.cpp
             src/ui/theme.h
             src/ui/icons.h
@@ -94,14 +94,14 @@ if(BUILD_GUI)
             src/ui/app_icon.h
             src/ui/app_icon.cpp
         )
-        target_link_libraries(careueyes_gui PRIVATE careueyes_core Qt6::Widgets)
-        target_include_directories(careueyes_gui PRIVATE src)
+        target_link_libraries(aura_gui PRIVATE aura_core Qt6::Widgets)
+        target_include_directories(aura_gui PRIVATE src)
 
         if(WIN32)
-            set_target_properties(careueyes_gui PROPERTIES WIN32_EXECUTABLE TRUE)
+            set_target_properties(aura_gui PROPERTIES WIN32_EXECUTABLE TRUE)
         endif()
     else()
-        message(WARNING "Qt6 Widgets not found - skipping careueyes_gui target. Install qt6-base-dev (Linux) or the Qt6 SDK (Windows) to build the GUI.")
+        message(WARNING "Qt6 Widgets not found - skipping aura_gui target. Install qt6-base-dev (Linux) or the Qt6 SDK (Windows) to build the GUI.")
     endif()
 endif()
 

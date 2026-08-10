@@ -1,4 +1,4 @@
-add_executable(careueyes_tests
+add_executable(aura_tests
     test_main.cpp
     test_color_temp.cpp
     test_gamma_ramp.cpp
@@ -7,12 +7,12 @@ add_executable(careueyes_tests
     test_autostart.cpp
 )
 
-target_include_directories(careueyes_tests PRIVATE
+target_include_directories(aura_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(careueyes_tests PRIVATE careueyes_core)
+target_link_libraries(aura_tests PRIVATE aura_core)
 
 include(CTest)
-add_test(NAME careueyes_unit_tests COMMAND careueyes_tests)
+add_test(NAME aura_unit_tests COMMAND aura_tests)
