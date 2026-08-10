@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.16)
 # automatically via semantic-release + @semantic-release/exec - see
 # .releaserc.json. Don't hand-edit the number outside of a release;
 # semantic-release derives it from Conventional Commits history.
-project(aura VERSION 0.1.0 LANGUAGES CXX)
+project(aura VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
