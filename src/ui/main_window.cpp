@@ -352,21 +352,7 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent) {
     // run (no saved settings), fall back to the original default of
     // "Pause" (normal display), matching the reference screenshot.
     if (hasSavedSettings_) {
-        if (currentPresetIndex_ >= 0 && presetGroup_ && presetGroup_->button(currentPresetIndex_)) {
-            presetGroup_->button(currentPresetIndex_)->setChecked(true); // visual only - setChecked() doesn't emit idClicked
-            applyPreset(currentPresetIndex_);
-        } else {
-            // Custom/manual values with no preset selected.
-            { QSignalBlocker b1(tempSlider_); tempSlider_->setValue(savedKelvin_); }
-            { QSignalBlocker b2(brightnessSlider_); brightnessSlider_->setValue(savedBrightness_); }
-            updateSliderBadges();
-            if (presetGroup_) {
-                presetGroup_->setExclusive(false);
-                for (auto* btn : presetGroup_->buttons()) btn->setChecked(false);
-                presetGroup_->setExclusive(true);
-            }
-            applyCurrentSettings(); // paused_/invert_/grayscale_ already restored by loadSettings()
-        }
+        applyPreset(currentPresetIndex_);
         if (savedNightLightEnabled_ && nightLightToggle_) {
             nightLightToggle_->setChecked(true); // triggers the toggled lambda: starts the timer + applies immediately
         }
@@ -688,40 +674,31 @@ QWidget* MainWindow::buildDisplayPage() {
     outer->addLayout(cardsRow);
 
     auto commonSliderChange = [this]() {
-        paused_ = false;
-        invert_ = false;
-        grayscale_ = false;
-        currentPresetIndex_ = -1;
-        // Remember this as the "Custom" slot's value - it's not a fixed
-        // preset value, it's whatever the user last set manually.
-        customKelvin_ = tempSlider_->value();
-        customBrightness_ = brightnessSlider_->value();
-        if (presetGroup_) {
-            presetGroup_->setExclusive(false);
-            for (auto* btn : presetGroup_->buttons()) btn->setChecked(false);
-            presetGroup_->setExclusive(true);
+        // Adjust the selected preset in place. Pause has no effect values, so
+        // starting a manual adjustment from Pause selects Custom.
+        if (paused_) {
+            currentPresetIndex_ = static_cast<int>(presetValues_.size()) - 1;
+            paused_ = false;
+            invert_ = false;
+            grayscale_ = false;
+            presetGroup_->button(currentPresetIndex_)->setChecked(true);
         }
+        auto& preset = presetValues_[currentPresetIndex_];
+        preset.kelvin = tempSlider_->value();
+        preset.brightnessPct = brightnessSlider_->value();
         updateSliderBadges();
         applyCurrentSettings();
+        saveSettings();
     };
     connect(tempSlider_, &QSlider::valueChanged, this, commonSliderChange);
     connect(brightnessSlider_, &QSlider::valueChanged, this, commonSliderChange);
-    connect(tempSlider_, &QSlider::sliderReleased, this, &MainWindow::saveSettings);
-    connect(brightnessSlider_, &QSlider::sliderReleased, this, &MainWindow::saveSettings);
     connect(resetLink, &QLabel::linkActivated, this, [this](const QString&) {
-        { QSignalBlocker b1(tempSlider_); tempSlider_->setValue(6500); }
-        { QSignalBlocker b2(brightnessSlider_); brightnessSlider_->setValue(100); }
-        updateSliderBadges();
-        paused_ = true;
-        invert_ = false;
-        grayscale_ = false;
-        currentPresetIndex_ = 0;
-        if (nightLightToggle_ && nightLightToggle_->isChecked()) nightLightToggle_->setChecked(false);
-        resetToNormal();
-        saveSettings();
+        // Only reset the temperature of the selected preset.
+        tempSlider_->setValue(builtinPresets()[currentPresetIndex_].kelvin);
     });
-    connect(restoreBtn, &QPushButton::clicked, resetLink, [resetLink]() {
-        emit resetLink->linkActivated(QString());
+    connect(restoreBtn, &QPushButton::clicked, this, [this]() {
+        presetValues_ = builtinPresets();
+        applyPreset(0);
     });
 
     // --- Night Light card ---
@@ -1279,15 +1256,29 @@ void MainWindow::loadSettings() {
     savedKelvin_ = settings.value("display/kelvin", savedKelvin_).toInt();
     savedBrightness_ = settings.value("display/brightness", savedBrightness_).toInt();
     currentPresetIndex_ = settings.value("display/presetIndex", currentPresetIndex_).toInt();
-    paused_ = settings.value("display/paused", paused_).toBool();
     readingGrayscale_ = settings.value("display/readingGrayscale", false).toBool();
     savedNightLightEnabled_ = settings.value("nightLight/enabled", false).toBool();
     locationLat_ = settings.value("nightLight/lat", locationLat_).toDouble();
     locationLon_ = settings.value("nightLight/lon", locationLon_).toDouble();
     darkMode_ = settings.value("ui/darkMode", darkMode_).toBool();
     savedGeometry_ = settings.value("window/geometry").toByteArray();
-    customKelvin_ = settings.value("display/customKelvin", customKelvin_).toInt();
-    customBrightness_ = settings.value("display/customBrightness", customBrightness_).toInt();
+    // Import the single Custom slot used by earlier versions, then load
+    // individual saved values by stable preset name.
+    auto& custom = presetValues_.back();
+    custom.kelvin = qBound(1000, settings.value("display/customKelvin", custom.kelvin).toInt(), 10000);
+    custom.brightnessPct = qBound(10, settings.value("display/customBrightness", custom.brightnessPct).toInt(), 100);
+    for (auto& preset : presetValues_) {
+        if (preset.isPause) continue;
+        const QString key = "presets/" + QString::fromStdString(preset.name) + "/";
+        preset.kelvin = qBound(1000, settings.value(key + "kelvin", preset.kelvin).toInt(), 10000);
+        preset.brightnessPct = qBound(10, settings.value(key + "brightness", preset.brightnessPct).toInt(), 100);
+    }
+    // Older versions represented a manual adjustment with index -1.
+    if (currentPresetIndex_ < 0 || currentPresetIndex_ >= static_cast<int>(presetValues_.size())) {
+        currentPresetIndex_ = static_cast<int>(presetValues_.size()) - 1;
+        custom.kelvin = qBound(1000, savedKelvin_, 10000);
+        custom.brightnessPct = qBound(10, savedBrightness_, 100);
+    }
     eyeBreakEnabled_ = settings.value("timer/eyeBreakEnabled", false).toBool();
     eyeBreakIntervalMinutes_ = settings.value("timer/eyeBreakIntervalMinutes", eyeBreakIntervalMinutes_).toInt();
     pomodoroWorkMinutes_ = settings.value("focus/workMinutes", pomodoroWorkMinutes_).toInt();
@@ -1303,8 +1294,15 @@ void MainWindow::saveSettings() {
     settings.setValue("display/invert", invert_);
     settings.setValue("display/grayscale", grayscale_);
     settings.setValue("display/readingGrayscale", readingGrayscale_);
-    settings.setValue("display/customKelvin", customKelvin_);
-    settings.setValue("display/customBrightness", customBrightness_);
+    // Keep legacy Custom settings readable by older versions.
+    settings.setValue("display/customKelvin", presetValues_.back().kelvin);
+    settings.setValue("display/customBrightness", presetValues_.back().brightnessPct);
+    for (const auto& preset : presetValues_) {
+        if (preset.isPause) continue;
+        const QString key = "presets/" + QString::fromStdString(preset.name) + "/";
+        settings.setValue(key + "kelvin", preset.kelvin);
+        settings.setValue(key + "brightness", preset.brightnessPct);
+    }
     settings.setValue("nightLight/enabled", nightLightEnabled_);
     settings.setValue("nightLight/lat", locationLat_);
     settings.setValue("nightLight/lon", locationLon_);
@@ -1347,7 +1345,7 @@ void MainWindow::applyCurrentSettings() {
     const bool night = nightLightEnabled_ && nightLightActive_;
     const int kelvin = night ? kNightKelvin : tempSlider_->value();
     const float brightness = night ? kNightBrightnessPct / 100.0f : brightnessSlider_->value() / 100.0f;
-    reportDisplayResult(applyDisplayEffect(kelvin, brightness, night ? false : invert_, night ? false : grayscale_));
+    reportDisplayResult(applyDisplayEffect(kelvin, brightness, invert_, night ? false : grayscale_));
 }
 
 void MainWindow::checkNightLightSchedule() {
@@ -1472,10 +1470,10 @@ void MainWindow::pomodoroTick() {
 }
 
 void MainWindow::applyPreset(int index) {
-    const auto& presets = builtinPresets();
-    if (index < 0 || static_cast<size_t>(index) >= presets.size()) return;
-    const Preset& preset = presets[index];
+    if (index < 0 || static_cast<size_t>(index) >= presetValues_.size()) return;
+    const Preset& preset = presetValues_[index];
     currentPresetIndex_ = index;
+    presetGroup_->button(index)->setChecked(true);
 
     if (preset.isPause) {
         paused_ = true;
@@ -1494,15 +1492,8 @@ void MainWindow::applyPreset(int index) {
     invert_ = preset.invert;
     grayscale_ = preset.name == "Reading" && readingGrayscale_
         && colorFilterBackend_ && colorFilterBackend_->isSupported();
-    // "Custom" isn't a fixed value like the other presets - it's a slot
-    // that remembers whatever the user last set manually (see
-    // commonSliderChange, which keeps customKelvin_/customBrightness_
-    // up to date on every manual drag).
-    const bool isCustom = (preset.name == "Custom");
-    const int kelvin = isCustom ? customKelvin_ : preset.kelvin;
-    const int brightnessPct = isCustom ? customBrightness_ : preset.brightnessPct;
-    { QSignalBlocker b1(tempSlider_); tempSlider_->setValue(kelvin); }
-    { QSignalBlocker b2(brightnessSlider_); brightnessSlider_->setValue(brightnessPct); }
+    { QSignalBlocker b1(tempSlider_); tempSlider_->setValue(preset.kelvin); }
+    { QSignalBlocker b2(brightnessSlider_); brightnessSlider_->setValue(preset.brightnessPct); }
     updateSliderBadges();
     applyCurrentSettings();
     saveSettings();

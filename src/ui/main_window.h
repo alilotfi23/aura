@@ -132,13 +132,8 @@ private:
     bool savedNightLightEnabled_ = false;
     QByteArray savedGeometry_;
 
-    // The "Custom" preset isn't a fixed value like the others - it's a
-    // slot that remembers whatever the user last set manually (dragging
-    // a slider with no preset selected). Tracked separately from
-    // savedKelvin_/savedBrightness_ above, which reflect whatever's
-    // *currently* active (which might be a different, named preset).
-    int customKelvin_ = kCustomKelvin;
-    int customBrightness_ = kCustomBrightnessPct;
+    // Each named preset keeps its own editable temperature and brightness.
+    std::vector<Preset> presetValues_ = builtinPresets();
 
     QLabel* statusLabel_ = nullptr;
     QButtonGroup* presetGroup_ = nullptr;
@@ -161,10 +156,7 @@ private:
     bool readingGrayscale_ = false;
     ToggleSwitch* readingGrayscaleToggle_ = nullptr;
     bool darkMode_ = false;  // whole-window dark theme, toggled from the Display page header
-    // -1 = manual/custom slider values with no preset selected; matches
-    // presetGroup_ having every button unchecked. Tracked separately from
-    // the button group so loadSettings() can restore this without
-    // synthesizing a fake button click.
+    // Always identifies the selected preset, including Custom.
     int currentPresetIndex_ = 0;
 };
 

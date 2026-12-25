@@ -11,7 +11,7 @@ TEST_CASE("Display presets have the reviewed default values", "[presets]") {
     for (size_t i = 0; i < presets.size(); ++i) {
         CHECK(presets[i].kelvin == kelvin[i]);
         CHECK(presets[i].brightnessPct == brightness[i]);
-        CHECK_FALSE(presets[i].invert);
+        CHECK(presets[i].invert == (presets[i].name == "Editing"));
         CHECK_FALSE(presets[i].grayscale);
     }
     CHECK(kNightKelvin == 3000);

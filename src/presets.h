@@ -3,9 +3,9 @@
 // presets.h
 //
 // Presets are adjustable starting points. Pause restores the normal display.
-// Editing uses neutral color and full software brightness. Reading optionally
+// Editing inverts the screen colors with adjustable temperature and brightness. Reading optionally
 // enables grayscale through the platform color-filter backend.
-// Custom remembers the most recent manual slider adjustment.
+// Each adjustable preset remembers its own slider values.
 
 #include <string>
 #include <vector>
@@ -33,7 +33,7 @@ inline const std::vector<Preset>& builtinPresets() {
         {"Game",    6500, 90,  false, false, false},
         {"Movie",   6500, 80,  false, false, false},
         {"Office",  5000, 80,  false, false, false},
-        {"Editing", 6500, 100, false, false, false},
+        {"Editing", 6500, 100, false, true,  false},
         {"Reading", 4500, 65,  false, false, false},
         {"Custom",  kCustomKelvin, kCustomBrightnessPct, false, false, false},
     };
