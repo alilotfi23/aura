@@ -1,3 +1,10 @@
+## [1.1.1](https://github.com/alilotfi23/aura/compare/v1.1.0...v1.1.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* restore Windows display effects and window resizing ([89f1b0a](https://github.com/alilotfi23/aura/commit/89f1b0a1baa7bdeba8e9c2ca62660bdfe1e97735))
+
 # [1.1.0](https://github.com/alilotfi23/aura/compare/v1.0.0...v1.1.0) (2026-08-09)
 
 
