@@ -1,3 +1,10 @@
+## [1.1.3](https://github.com/alilotfi23/aura/compare/v1.1.2...v1.1.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* persist editable presets and restore editing inversion ([cb75748](https://github.com/alilotfi23/aura/commit/cb757482c1d2e76da6d06bda65c0975ee042fc77))
+
 ## [1.1.2](https://github.com/alilotfi23/aura/compare/v1.1.1...v1.1.2) (2026-12-25)
 
 
