@@ -16,8 +16,8 @@ Aura reduces eye strain by adjusting your screen's color temperature and brightn
 
 - **Color temperature & brightness control** via display gamma ramps — instant, works with any GPU, fully reversible
 - **8 built-in presets**: Pause, Health, Game, Movie, Office, Editing, Reading, and Custom (which remembers your last manual adjustment)
-- **Editing mode** inverts screen colors (white ↔ black)
-- **Reading mode** converts the display to grayscale for an E-ink-style look (Windows only — see [Platform support](#platform-support))
+- **Editing mode** uses neutral color (6500K) and full software brightness
+- **Reading mode** uses a warmer, dimmer display with optional grayscale on supported Windows systems
 - **Night Light**: automatic warm-tone schedule based on your location's real sunrise/sunset times
 - **Eye break reminders**: configurable interval notifications based on the 20-20-20 rule
 - **Focus timer**: a Pomodoro-style work/break timer with system tray notifications
@@ -95,15 +95,15 @@ Contributions are welcome. A few notes:
 - **Gamma ramps, not real brightness.** Like f.lux and Redshift, the brightness control doesn't touch backlight hardware — it scales the gamma lookup table applied before output. This makes it instant, GPU-agnostic, and fully reversible.
 - **Color temperature** uses Tanner Helland's polynomial approximation of blackbody radiation, the same approach used by f.lux and Redshift. See `src/core/color_temp.h`.
 - **Sunrise/sunset** calculation uses the standard NOAA solar position equations. See `src/scheduler/sunrise_sunset.h`.
-- **Editing mode's inversion** is a genuinely different gamma ramp (each channel's curve runs in reverse), not a compositing trick.
-- **Reading mode's grayscale** can't be done with a gamma ramp at all — a gamma ramp is an independent lookup table per channel, and grayscale requires blending R/G/B together, which no per-channel table can express. On Windows this uses the Magnification API's `MagSetFullscreenColorEffect()`, the same mechanism behind Windows' own Settings → Ease of Access → Color Filters.
+- **Editing mode** preserves the display's existing color and brightness settings for color-sensitive work.
+- **Reading mode's optional grayscale** can't be done with a gamma ramp at all — a gamma ramp is an independent lookup table per channel, and grayscale requires blending R/G/B together, which no per-channel table can express. On Windows this uses the Magnification API's `MagSetFullscreenColorEffect()`, the same mechanism behind Windows' own Settings → Ease of Access → Color Filters.
 
 ## Platform support
 
 | Feature | Windows | Linux |
 |---|---|---|
-| Color temperature / brightness | ✅ GDI | ✅ X11/XRandR |
-| Editing (invert) | ✅ | ✅ |
+| Color temperature / brightness | ✅ Magnification API / GDI fallback | ✅ X11/XRandR |
+| Editing (neutral color) | ✅ | ✅ |
 | Reading (grayscale) | ✅ Magnification API | ❌ no standard cross-desktop API |
 | Autostart | ✅ Registry | ✅ `.desktop` (freedesktop.org spec) |
 | Wayland | — | ❌ not supported |

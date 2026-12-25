@@ -30,6 +30,7 @@ inline float clampf(float v, float lo, float hi) {
 // Returns per-channel multipliers in [0,1] to apply to a linear gamma ramp.
 inline RGBFactors kelvinToRGBFactors(int kelvin) {
     kelvin = std::max(1000, std::min(25000, kelvin));
+    if (kelvin == 6500) return RGBFactors{};
     const float temp = kelvin / 100.0f;
 
     RGBFactors f;

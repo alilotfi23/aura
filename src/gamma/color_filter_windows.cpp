@@ -53,7 +53,7 @@ public:
     bool applyDisplayEffect(int kelvin, float brightness, bool invert, bool grayscale) override {
         if (!initialized_) return false;
         const auto factors = applyBrightness(
-            kelvin == 6500 ? RGBFactors{} : kelvinToRGBFactors(kelvin),
+            grayscale || kelvin == 6500 ? RGBFactors{} : kelvinToRGBFactors(kelvin),
             clampf(brightness, 0.0f, 1.0f));
         const float channels[] = {factors.r, factors.g, factors.b};
         const float luma[] = {0.30f, 0.59f, 0.11f};

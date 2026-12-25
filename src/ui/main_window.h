@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "gamma/gamma_backend.h"
+#include "presets.h"
 #include "gamma/color_filter_backend.h"
 
 class QStackedWidget;
@@ -136,8 +137,8 @@ private:
     // a slider with no preset selected). Tracked separately from
     // savedKelvin_/savedBrightness_ above, which reflect whatever's
     // *currently* active (which might be a different, named preset).
-    int customKelvin_ = 5500;
-    int customBrightness_ = 90;
+    int customKelvin_ = kCustomKelvin;
+    int customBrightness_ = kCustomBrightnessPct;
 
     QLabel* statusLabel_ = nullptr;
     QButtonGroup* presetGroup_ = nullptr;
@@ -155,8 +156,10 @@ private:
     bool dragging_ = false;
 
     bool paused_ = true;     // "Pause" preset = normal display, matches screenshot default
-    bool invert_ = false;    // Editing preset: screen colors inverted
-    bool grayscale_ = false; // Reading preset: screen desaturated (Windows only, see color_filter_backend.h)
+    bool invert_ = false;
+    bool grayscale_ = false;
+    bool readingGrayscale_ = false;
+    ToggleSwitch* readingGrayscaleToggle_ = nullptr;
     bool darkMode_ = false;  // whole-window dark theme, toggled from the Display page header
     // -1 = manual/custom slider values with no preset selected; matches
     // presetGroup_ having every button unchecked. Tracked separately from

@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.16)
 # automatically via semantic-release + @semantic-release/exec - see
 # .releaserc.json. Don't hand-edit the number outside of a release;
 # semantic-release derives it from Conventional Commits history.
-project(aura VERSION 1.1.1 LANGUAGES CXX)
+project(aura VERSION 1.1.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -99,6 +99,14 @@ if(BUILD_GUI)
 
         if(WIN32)
             set_target_properties(aura_gui PROPERTIES WIN32_EXECUTABLE TRUE)
+            if(BUILD_TESTS)
+                # Manual integration test requires an interactive Windows desktop.
+                get_target_property(gui_sources aura_gui SOURCES)
+                list(REMOVE_ITEM gui_sources src/main_gui.cpp)
+                add_executable(aura_display_integration EXCLUDE_FROM_ALL
+                    tests/test_display_integration.cpp ${gui_sources})
+                target_link_libraries(aura_display_integration PRIVATE aura_core Qt6::Widgets)
+            endif()
         endif()
     else()
         message(WARNING "Qt6 Widgets not found - skipping aura_gui target. Install qt6-base-dev (Linux) or the Qt6 SDK (Windows) to build the GUI.")

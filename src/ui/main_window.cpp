@@ -743,6 +743,7 @@ QWidget* MainWindow::buildDisplayPage() {
     nightText->addWidget(nightSubtitle);
     nightLayout->addLayout(nightText, 1);
     nightLightToggle_ = new ToggleSwitch(nightCard);
+    nightLightToggle_->setObjectName("nightLightToggle");
     nightLayout->addWidget(nightLightToggle_, 0, Qt::AlignVCenter);
     outer->addWidget(nightCard);
 
@@ -916,6 +917,35 @@ QWidget* MainWindow::buildOptionsPage() {
     connect(lonSpin, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         locationLon_ = v;
         if (nightLightEnabled_) checkNightLightSchedule();
+        saveSettings();
+    });
+
+    // Reading stays comfortably warm by default; grayscale is optional.
+    auto* readingCard = makeCard(page);
+    auto* readingLayout = new QHBoxLayout(readingCard);
+    readingLayout->setContentsMargins(18, 14, 18, 14);
+    auto* readingText = new QVBoxLayout();
+    auto* readingTitle = new QLabel("Reading grayscale", readingCard);
+    readingTitle->setObjectName("cardTitle");
+    auto* readingSubtitle = new QLabel("Use monochrome colors instead of the warm tint in Reading mode.", readingCard);
+    readingSubtitle->setObjectName("cardSubtitle");
+    readingSubtitle->setWordWrap(true);
+    readingText->addWidget(readingTitle);
+    readingText->addWidget(readingSubtitle);
+    readingLayout->addLayout(readingText, 1);
+    readingGrayscaleToggle_ = new ToggleSwitch(readingCard);
+    readingGrayscaleToggle_->setObjectName("readingGrayscaleToggle");
+    readingGrayscaleToggle_->setChecked(readingGrayscale_);
+    readingGrayscaleToggle_->setEnabled(colorFilterBackend_ && colorFilterBackend_->isSupported());
+    readingLayout->addWidget(readingGrayscaleToggle_, 0, Qt::AlignVCenter);
+    layout->addWidget(readingCard);
+    connect(readingGrayscaleToggle_, &ToggleSwitch::toggled, this, [this](bool on) {
+        readingGrayscale_ = on;
+        if (currentPresetIndex_ >= 0 && currentPresetIndex_ < static_cast<int>(builtinPresets().size())
+            && builtinPresets()[currentPresetIndex_].name == "Reading") {
+            grayscale_ = on;
+            applyCurrentSettings();
+        }
         saveSettings();
     });
 
@@ -1230,6 +1260,7 @@ void MainWindow::applyTheme(bool dark) {
     if (nightLightToggle_) nightLightToggle_->setDarkMode(dark);
     if (darkModeToggle_) darkModeToggle_->setDarkMode(dark);
     if (autostartToggle_) autostartToggle_->setDarkMode(dark);
+    if (readingGrayscaleToggle_) readingGrayscaleToggle_->setDarkMode(dark);
 }
 
 void MainWindow::updateSliderBadges() {
@@ -1249,8 +1280,7 @@ void MainWindow::loadSettings() {
     savedBrightness_ = settings.value("display/brightness", savedBrightness_).toInt();
     currentPresetIndex_ = settings.value("display/presetIndex", currentPresetIndex_).toInt();
     paused_ = settings.value("display/paused", paused_).toBool();
-    invert_ = settings.value("display/invert", invert_).toBool();
-    grayscale_ = settings.value("display/grayscale", grayscale_).toBool();
+    readingGrayscale_ = settings.value("display/readingGrayscale", false).toBool();
     savedNightLightEnabled_ = settings.value("nightLight/enabled", false).toBool();
     locationLat_ = settings.value("nightLight/lat", locationLat_).toDouble();
     locationLon_ = settings.value("nightLight/lon", locationLon_).toDouble();
@@ -1272,6 +1302,7 @@ void MainWindow::saveSettings() {
     settings.setValue("display/paused", paused_);
     settings.setValue("display/invert", invert_);
     settings.setValue("display/grayscale", grayscale_);
+    settings.setValue("display/readingGrayscale", readingGrayscale_);
     settings.setValue("display/customKelvin", customKelvin_);
     settings.setValue("display/customBrightness", customBrightness_);
     settings.setValue("nightLight/enabled", nightLightEnabled_);
@@ -1314,8 +1345,8 @@ void MainWindow::applyCurrentSettings() {
         return;
     }
     const bool night = nightLightEnabled_ && nightLightActive_;
-    const int kelvin = night ? 3400 : tempSlider_->value();
-    const float brightness = night ? 0.80f : brightnessSlider_->value() / 100.0f;
+    const int kelvin = night ? kNightKelvin : tempSlider_->value();
+    const float brightness = night ? kNightBrightnessPct / 100.0f : brightnessSlider_->value() / 100.0f;
     reportDisplayResult(applyDisplayEffect(kelvin, brightness, night ? false : invert_, night ? false : grayscale_));
 }
 
@@ -1344,7 +1375,7 @@ void MainWindow::checkNightLightSchedule() {
     if (nightLightActive_ != isNight) {
         nightLightActive_ = isNight;
         if (paused_ && isNight)
-            reportDisplayResult(applyDisplayEffect(3400, 0.80f, false, false));
+            reportDisplayResult(applyDisplayEffect(kNightKelvin, kNightBrightnessPct / 100.0f, false, false));
         else
             applyCurrentSettings();
     }
@@ -1461,7 +1492,8 @@ void MainWindow::applyPreset(int index) {
 
     paused_ = false;
     invert_ = preset.invert;
-    grayscale_ = preset.grayscale;
+    grayscale_ = preset.name == "Reading" && readingGrayscale_
+        && colorFilterBackend_ && colorFilterBackend_->isSupported();
     // "Custom" isn't a fixed value like the other presets - it's a slot
     // that remembers whatever the user last set manually (see
     // commonSliderChange, which keeps customKelvin_/customBrightness_

@@ -4,6 +4,7 @@ add_executable(aura_tests
     test_gamma_ramp.cpp
     test_sunrise_sunset.cpp
     test_version.cpp
+    test_presets.cpp
     test_autostart.cpp
 )
 
