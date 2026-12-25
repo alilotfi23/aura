@@ -1,3 +1,10 @@
+## [1.1.2](https://github.com/alilotfi23/aura/compare/v1.1.1...v1.1.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* refine display presets and optional reading grayscale ([6f40c88](https://github.com/alilotfi23/aura/commit/6f40c8833c4e7297fb73052f96e0ab80e3c589f9))
+
 ## [1.1.1](https://github.com/alilotfi23/aura/compare/v1.1.0...v1.1.1) (2026-12-25)
 
 
