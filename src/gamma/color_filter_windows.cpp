@@ -17,6 +17,7 @@
 #ifdef _WIN32
 
 #include "color_filter_backend.h"
+#include "../core/color_temp.h"
 #include <windows.h>
 #include <magnification.h>
 
@@ -46,33 +47,27 @@ public:
     }
 
     bool setGrayscale(bool grayscale) override {
+        return applyDisplayEffect(6500, 1.0f, false, grayscale);
+    }
+
+    bool applyDisplayEffect(int kelvin, float brightness, bool invert, bool grayscale) override {
         if (!initialized_) return false;
-
-        MAGCOLOREFFECT effect;
-        if (grayscale) {
-            // Standard NTSC luma weights, applied to all three output
-            // channels so R=G=B=luma per pixel - a true desaturation,
-            // which (unlike a gamma ramp) this API can do because it
-            // sees all three input channels at once.
-            MAGCOLOREFFECT gray = {
-                0.30f, 0.30f, 0.30f, 0.0f, 0.0f,
-                0.59f, 0.59f, 0.59f, 0.0f, 0.0f,
-                0.11f, 0.11f, 0.11f, 0.0f, 0.0f,
-                0.00f, 0.00f, 0.00f, 1.0f, 0.0f,
-                0.00f, 0.00f, 0.00f, 0.0f, 1.0f,
-            };
-            effect = gray;
-        } else {
-            MAGCOLOREFFECT identity = {
-                1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                0.0f, 1.0f, 0.0f, 0.0f, 0.0f,
-                0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
-                0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
-                0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
-            };
-            effect = identity;
+        const auto factors = applyBrightness(
+            kelvin == 6500 ? RGBFactors{} : kelvinToRGBFactors(kelvin),
+            clampf(brightness, 0.0f, 1.0f));
+        const float channels[] = {factors.r, factors.g, factors.b};
+        const float luma[] = {0.30f, 0.59f, 0.11f};
+        MAGCOLOREFFECT effect{};
+        for (int input = 0; input < 3; ++input) {
+            for (int output = 0; output < 3; ++output) {
+                const float weight = grayscale ? luma[input] : (input == output ? 1.0f : 0.0f);
+                effect.transform[input][output] = weight * channels[output] * (invert ? -1.0f : 1.0f);
+            }
         }
-
+        for (int output = 0; output < 3; ++output)
+            effect.transform[4][output] = invert ? channels[output] : 0.0f;
+        effect.transform[3][3] = 1.0f;
+        effect.transform[4][4] = 1.0f;
         return MagSetFullscreenColorEffect(&effect) != FALSE;
     }
 

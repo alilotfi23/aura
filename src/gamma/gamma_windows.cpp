@@ -40,7 +40,7 @@ public:
     }
 
     bool applyRamp(const std::string& monitorId, const GammaRamp& ramp) override {
-        HDC hdc = CreateDCA(monitorId.c_str(), monitorId.c_str(), nullptr, nullptr);
+        HDC hdc = CreateDCA("DISPLAY", monitorId.c_str(), nullptr, nullptr);
         if (!hdc) return false;
 
         struct WinGammaRamp {

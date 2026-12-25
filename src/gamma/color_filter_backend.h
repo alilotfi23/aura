@@ -47,6 +47,8 @@ public:
     // Applies (or removes, if grayscale=false) a full-screen grayscale
     // filter. Returns false on failure (including "unsupported").
     virtual bool setGrayscale(bool grayscale) = 0;
+    // Apply a complete desktop transform when supported by the platform.
+    virtual bool applyDisplayEffect(int, float, bool, bool) { return false; }
 };
 
 std::unique_ptr<IColorFilterBackend> createColorFilterBackend();

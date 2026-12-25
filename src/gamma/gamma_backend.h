@@ -32,8 +32,9 @@ public:
     // Apply the same ramp to all monitors. Default impl loops over
     // enumerateMonitors(); backends may override for efficiency.
     virtual bool applyRampAll(const GammaRamp& ramp) {
-        bool ok = true;
-        for (const auto& m : enumerateMonitors()) {
+        const auto monitors = enumerateMonitors();
+        bool ok = !monitors.empty();
+        for (const auto& m : monitors) {
             ok = applyRamp(m.id, ramp) && ok;
         }
         return ok;

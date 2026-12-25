@@ -33,6 +33,10 @@
 #include <QSpinBox>
 #include <QDateTime>
 #include <QSettings>
+#include <QScreen>
+#include <QWindow>
+#include <QScrollArea>
+#include <QEvent>
 
 namespace careueyes::ui {
 
@@ -81,7 +85,8 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent) {
     setWindowFlags(Qt::FramelessWindowHint | Qt::Window);
     setAttribute(Qt::WA_TranslucentBackground, false);
     resize(kWindowWidth, kWindowHeight);
-    setMinimumSize(720, 540);
+    setMinimumSize(480, 360);
+    setWindowTitle("Aura");
     setWindowIcon(makeAppIcon());
     setObjectName("mainWindow");
 
@@ -152,7 +157,7 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent) {
         #statusSubtitle { color: #6B6775; font-size: 11px; }
         #statusDot { background: #22C55E; border-radius: 4px; }
 
-        #contentArea { background: #F5F4FC; }
+        #contentArea, #pageScroll, #pageStack, #qt_scrollarea_viewport { background: #F5F4FC; }
 
         #pageTitle { color: #221F2E; font-size: 20px; font-weight: 700; }
         #pageSubtitle { color: #6B6775; font-size: 12px; }
@@ -252,7 +257,7 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent) {
         #mainWindow[dark="true"] #statusTitle { color: #F5F4FC; }
         #mainWindow[dark="true"] #statusSubtitle { color: #9C97B5; }
 
-        #mainWindow[dark="true"] #contentArea { background: #1E1B2E; }
+        #mainWindow[dark="true"] #contentArea, #mainWindow[dark="true"] #pageScroll, #mainWindow[dark="true"] #pageStack, #mainWindow[dark="true"] #qt_scrollarea_viewport { background: #1E1B2E; }
         #mainWindow[dark="true"] #pageTitle { color: #F5F4FC; }
         #mainWindow[dark="true"] #pageSubtitle,
         #mainWindow[dark="true"] #cardSubtitle,
@@ -294,17 +299,37 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent) {
     contentLayout->setContentsMargins(0, 0, 0, 0);
 
     pages_ = new QStackedWidget(contentArea_);
+    pages_->setObjectName("pageStack");
     pages_->addWidget(buildDisplayPage());
     pages_->addWidget(buildTimerPage());
     pages_->addWidget(buildFocusPage());
     pages_->addWidget(buildOptionsPage());
     pages_->addWidget(buildPlaceholderPage("About", QString("Aura v%1 - built with Qt6.").arg(AURA_VERSION), icons::info(QColor(theme::kAccent), 28)));
-    contentLayout->addWidget(pages_);
+    auto* scroll = new QScrollArea(contentArea_);
+    scroll->setObjectName("pageScroll");
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(pages_);
+    contentLayout->addWidget(scroll);
 
     body->addWidget(contentArea_, 1);
     root->addLayout(body, 1);
 
     buildTrayIcon();
+
+    // Restored geometry can be outside the current work area after a monitor
+    // disconnect or a DPI/resolution change.
+    QScreen* display = QGuiApplication::screenAt(frameGeometry().center());
+    if (!display) display = QGuiApplication::primaryScreen();
+    if (display && !isMaximized()) {
+        const QRect available = display->availableGeometry();
+        resize(size().boundedTo(available.size()));
+        if (!available.contains(frameGeometry()))
+            move(available.center() - rect().center());
+    }
+    setMouseTracking(true);
+    for (auto* child : findChildren<QWidget*>()) child->setMouseTracking(true);
+    qApp->installEventFilter(this);
 
     nightLightTimer_ = new QTimer(this);
     nightLightTimer_->setInterval(60 * 1000); // re-check once a minute
@@ -691,6 +716,7 @@ QWidget* MainWindow::buildDisplayPage() {
         invert_ = false;
         grayscale_ = false;
         currentPresetIndex_ = 0;
+        if (nightLightToggle_ && nightLightToggle_->isChecked()) nightLightToggle_->setChecked(false);
         resetToNormal();
         saveSettings();
     });
@@ -1259,22 +1285,38 @@ void MainWindow::saveSettings() {
     settings.setValue("focus/breakMinutes", pomodoroBreakMinutes_);
 }
 
+bool MainWindow::applyDisplayEffect(int kelvin, float brightness, bool invert, bool grayscale) {
+    // The full-screen transform supports strong warmth, dimming and inversion
+    // even on drivers that reject GDI gamma ramps.
+    if (colorFilterBackend_ && colorFilterBackend_->isSupported()) {
+        if (colorFilterBackend_->applyDisplayEffect(kelvin, brightness, invert, grayscale))
+            return true;
+        colorFilterBackend_->setGrayscale(false);
+    }
+    const auto ramp = invert ? buildInvertedGammaRamp(kelvin, brightness)
+                             : buildGammaRamp(kelvin, brightness);
+    const bool gammaOk = gammaBackend_->applyRampAll(ramp);
+    return gammaOk && (!grayscale || (colorFilterBackend_ && colorFilterBackend_->setGrayscale(true)));
+}
+
+void MainWindow::reportDisplayResult(bool ok) {
+    updateStatusText();
+    if (statusLabel_) {
+        statusLabel_->setVisible(!ok);
+        if (!ok) statusLabel_->setText("Display effect could not be applied on this system.");
+    }
+}
+
 void MainWindow::applyCurrentSettings() {
     if (!tempSlider_ || !brightnessSlider_) return;
-    int kelvin = tempSlider_->value();
-    float brightness = brightnessSlider_->value() / 100.0f;
-
-    auto ramp = invert_
-        ? careueyes::buildInvertedGammaRamp(kelvin, brightness)
-        : careueyes::buildGammaRamp(kelvin, brightness);
-    bool ok = gammaBackend_->applyRampAll(ramp);
-    (void)ok;
-
-    if (colorFilterBackend_) {
-        colorFilterBackend_->setGrayscale(grayscale_);
+    if (paused_ && !nightLightActive_) {
+        resetToNormal();
+        return;
     }
-
-    updateStatusText();
+    const bool night = nightLightEnabled_ && nightLightActive_;
+    const int kelvin = night ? 3400 : tempSlider_->value();
+    const float brightness = night ? 0.80f : brightnessSlider_->value() / 100.0f;
+    reportDisplayResult(applyDisplayEffect(kelvin, brightness, night ? false : invert_, night ? false : grayscale_));
 }
 
 void MainWindow::checkNightLightSchedule() {
@@ -1292,27 +1334,19 @@ void MainWindow::checkNightLightSchedule() {
         return;
     }
 
-    // This simple comparison assumes sunrise < sunset within the same UTC
-    // day, which holds for the vast majority of latitudes/longitudes -
-    // right at the international date line it can be off by a day, which
-    // is an acceptable rough edge for a "warm the screen up at night"
-    // feature rather than a precision astronomy tool.
-    const bool isNight = nowMinutesUtc < *times.sunriseMinutesUtc
-                       || nowMinutesUtc > *times.sunsetMinutesUtc;
+    const double sunrise = *times.sunriseMinutesUtc;
+    const double sunset = *times.sunsetMinutesUtc;
+    const bool isDay = sunrise <= sunset
+        ? nowMinutesUtc >= sunrise && nowMinutesUtc < sunset
+        : nowMinutesUtc >= sunrise || nowMinutesUtc < sunset;
+    const bool isNight = !isDay;
 
-    if (isNight && !nightLightActive_) {
-        // A fixed warm/dim override, independent of whatever preset or
-        // manual slider values are showing - Night Light steps back out
-        // of the way during the day and lets applyCurrentSettings() (i.e.
-        // whatever the sliders/preset show) take over again.
-        constexpr int kNightKelvin = 3400;
-        constexpr float kNightBrightness = 0.80f;
-        auto ramp = careueyes::buildGammaRamp(kNightKelvin, kNightBrightness);
-        gammaBackend_->applyRampAll(ramp);
-        nightLightActive_ = true;
-    } else if (!isNight && nightLightActive_) {
-        nightLightActive_ = false;
-        applyCurrentSettings();
+    if (nightLightActive_ != isNight) {
+        nightLightActive_ = isNight;
+        if (paused_ && isNight)
+            reportDisplayResult(applyDisplayEffect(3400, 0.80f, false, false));
+        else
+            applyCurrentSettings();
     }
 }
 
@@ -1416,6 +1450,10 @@ void MainWindow::applyPreset(int index) {
         paused_ = true;
         invert_ = false;
         grayscale_ = false;
+        if (nightLightToggle_ && nightLightToggle_->isChecked()) nightLightToggle_->setChecked(false);
+        { QSignalBlocker b1(tempSlider_); tempSlider_->setValue(6500); }
+        { QSignalBlocker b2(brightnessSlider_); brightnessSlider_->setValue(100); }
+        updateSliderBadges();
         resetToNormal();
         saveSettings();
         return;
@@ -1439,13 +1477,11 @@ void MainWindow::applyPreset(int index) {
 }
 
 void MainWindow::resetToNormal() {
-    bool ok = gammaBackend_->resetAll();
-    (void)ok;
-    if (colorFilterBackend_) {
-        colorFilterBackend_->setGrayscale(false);
-    }
+    const bool gammaOk = gammaBackend_->resetAll();
+    const bool filterOk = colorFilterBackend_ && colorFilterBackend_->isSupported()
+        && colorFilterBackend_->setGrayscale(false);
     if (presetGroup_ && presetGroup_->button(0)) presetGroup_->button(0)->setChecked(true);
-    updateStatusText();
+    reportDisplayResult(gammaOk || filterOk);
 }
 
 void MainWindow::updateStatusText() {
@@ -1475,8 +1511,70 @@ void MainWindow::updateStatusText() {
     }
 }
 
+bool MainWindow::eventFilter(QObject* object, QEvent* event) {
+    auto* widget = qobject_cast<QWidget*>(object);
+    if (!widget || widget->window() != this || isMaximized())
+        return QWidget::eventFilter(object, event);
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseMove ||
+        event->type() == QEvent::MouseButtonRelease) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        const QPoint global = mouse->globalPosition().toPoint();
+        if (resizingEdges_) {
+            if (event->type() == QEvent::MouseButtonRelease) {
+                resizingEdges_ = {};
+                releaseMouse();
+                unsetCursor();
+            } else if (event->type() == QEvent::MouseMove) {
+                const QPoint delta = global - resizeStartPos_;
+                QRect target = resizeStartGeometry_;
+                if (resizingEdges_.testFlag(Qt::LeftEdge))
+                    target.setLeft(qMin(target.left() + delta.x(), target.right() - minimumWidth() + 1));
+                if (resizingEdges_.testFlag(Qt::RightEdge))
+                    target.setRight(qMax(target.right() + delta.x(), target.left() + minimumWidth() - 1));
+                if (resizingEdges_.testFlag(Qt::TopEdge))
+                    target.setTop(qMin(target.top() + delta.y(), target.bottom() - minimumHeight() + 1));
+                if (resizingEdges_.testFlag(Qt::BottomEdge))
+                    target.setBottom(qMax(target.bottom() + delta.y(), target.top() + minimumHeight() - 1));
+                setGeometry(target);
+            }
+            return true;
+        }
+
+        const QPoint position = mapFromGlobal(global);
+        constexpr int edgeWidth = 8;
+        Qt::Edges edges;
+        if (position.x() < edgeWidth) edges |= Qt::LeftEdge;
+        else if (position.x() >= width() - edgeWidth) edges |= Qt::RightEdge;
+        if (position.y() < edgeWidth) edges |= Qt::TopEdge;
+        else if (position.y() >= height() - edgeWidth) edges |= Qt::BottomEdge;
+
+        if (event->type() == QEvent::MouseMove && !mouse->buttons()) {
+            const bool horizontal = edges.testFlag(Qt::LeftEdge) || edges.testFlag(Qt::RightEdge);
+            const bool vertical = edges.testFlag(Qt::TopEdge) || edges.testFlag(Qt::BottomEdge);
+            if (horizontal && vertical)
+                setCursor(edges.testFlag(Qt::LeftEdge) == edges.testFlag(Qt::TopEdge)
+                    ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor);
+            else if (horizontal) setCursor(Qt::SizeHorCursor);
+            else if (vertical) setCursor(Qt::SizeVerCursor);
+            else unsetCursor();
+        }
+        if (event->type() == QEvent::MouseButtonPress && mouse->button() == Qt::LeftButton && edges) {
+            resizingEdges_ = edges;
+            resizeStartGeometry_ = geometry();
+            resizeStartPos_ = global;
+            grabMouse();
+            return true;
+        }
+    }
+    return QWidget::eventFilter(object, event);
+}
+
 void MainWindow::mousePressEvent(QMouseEvent* event) {
     if (event->button() == Qt::LeftButton && event->position().y() <= 48) {
+        if (windowHandle() && windowHandle()->startSystemMove()) {
+            event->accept();
+            return;
+        }
         dragging_ = true;
         dragStartPos_ = event->globalPosition().toPoint() - frameGeometry().topLeft();
         event->accept();

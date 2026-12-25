@@ -12,6 +12,7 @@
 //
 #include <QWidget>
 #include <QPoint>
+#include <QRect>
 #include <QByteArray>
 #include <memory>
 
@@ -40,6 +41,7 @@ public:
 
 protected:
     // Frameless-window dragging.
+    bool eventFilter(QObject* object, QEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -66,6 +68,8 @@ private:
     void resetPomodoro();
 
     void applyCurrentSettings();
+    bool applyDisplayEffect(int kelvin, float brightness, bool invert, bool grayscale);
+    void reportDisplayResult(bool ok);
     void applyPreset(int index);
     void resetToNormal();
     void updateStatusText();
@@ -144,6 +148,9 @@ private:
 
     QSystemTrayIcon* trayIcon_ = nullptr;
 
+    Qt::Edges resizingEdges_;
+    QPoint resizeStartPos_;
+    QRect resizeStartGeometry_;
     QPoint dragStartPos_;
     bool dragging_ = false;
 
